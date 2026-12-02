@@ -11,18 +11,26 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 027fa0098c73627ee082dceba79a277a3e84b8ae
+          ref: f8399bf62c859581f058c106ac8a549e56ea7b2e
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
       - name: Resolve the three compatible security updates
         shell: bash
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("codex-rs/linux-sandbox/Cargo.toml")
+          text = p.read_text()
+          before = 'etherparse = { version = "=0.21.0", default-features = false }'
+          assert text.count(before) == 1
+          p.write_text(text.replace(before, before.replace("0.21.0", "0.21.1")))
+          PY
           cargo update --manifest-path codex-rs/Cargo.toml -p cookie --precise 0.18.3
           cargo update --manifest-path codex-rs/Cargo.toml -p etherparse --precise 0.21.1
           cargo update --manifest-path codex-rs/Cargo.toml -p url --precise 2.5.9
           git diff --stat
-          git diff -- codex-rs/Cargo.lock
+          git diff -- codex-rs/Cargo.lock codex-rs/linux-sandbox/Cargo.toml
           cp codex-rs/Cargo.lock "$RUNNER_TEMP/Cargo.lock"
       - name: Run the pinned dependency audit in isolation
         shell: bash
@@ -55,36 +63,3 @@ jobs:
             ${{ runner.temp }}/Cargo.lock
           retention-days: 3
           if-no-files-found: warn
-
-  windows-cli:
-    runs-on: windows-2022
-    timeout-minutes: 160
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          ref: d01ec2104799ab3e48ac51201d3e6c4be1ed450c
-          persist-credentials: false
-      - name: Prepare Bazel CI
-        uses: ./.github/actions/prepare-bazel-ci
-        with:
-          target: x86_64-pc-windows-gnullvm
-          cache-scope: bazel-test
-      - name: Prepare native Windows audio dependencies
-        uses: ./.github/actions/setup-bazel-windows
-        with:
-          target: x86_64-pc-windows-msvc
-      - name: Run focused Windows CLI regression tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          git rev-parse HEAD
-          ./.github/scripts/run-bazel-ci.sh \
-            --print-failed-action-summary \
-            --print-failed-test-logs \
-            --windows-cross-compile \
-            --remote-download-toplevel \
-            -- test --test_output=errors -- \
-            //codex-rs/cli:cli-queue-test \
-            //codex-rs/cli:cli-app_server_proxy-test \
-            //codex-rs/cli:cli-sandbox_cloud_config-test \
-            //codex-rs/cli:cli-ercode_branding-test
