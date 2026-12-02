@@ -1,0 +1,32 @@
+name: ErCode 0.173.0 dependency audit diagnostic
+on:
+  push:
+    branches: [ci/ercode-01730-audit-diagnostic]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 027fa0098c73627ee082dceba79a277a3e84b8ae
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+      - name: Run the pinned dependency audit in isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=cargo-deny-0.19.0-x86_64-unknown-linux-musl.tar.gz
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.19.0/$archive" -o "$archive"
+          echo "0e8c2aa59128612c90d9e09c02204e912f29a5b8d9a64671b94608cbe09e064f  $archive" | sha256sum -c -
+          tar -xzf "$archive" --strip-components=1 --wildcards '*/cargo-deny'
+          ./cargo-deny --version
+          cd "$GITHUB_WORKSPACE"
+          git rev-parse HEAD
+          rc=0
+          NO_COLOR=1 "$RUNNER_TEMP/cargo-deny" --log-level warn --manifest-path ./codex-rs/Cargo.toml --all-features check > "$RUNNER_TEMP/audit.log" 2>&1 || rc=$?
+          tail -n 160 "$RUNNER_TEMP/audit.log"
+          exit "$rc"
