@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: ed18abcacbc127c373ba3b791f029c7ca3f619ab
+          ref: ac6ded42e453cd9e286cb0917c063c2e1223508c
           persist-credentials: false
       - name: Prepare Bazel CI
         uses: ./.github/actions/prepare-bazel-ci
@@ -32,7 +32,7 @@ jobs:
             --print-failed-test-logs \
             --windows-cross-compile \
             --remote-download-toplevel \
-            -- test --test_output=errors --test_sharding_strategy=disabled \
+            -- test --test_output=all --test_sharding_strategy=disabled --flaky_test_attempts=1 --runs_per_test=2 \
             --test_arg=responses_mode_stream_cli \
             --test_arg=subagent_stop_replaces_stop_and_skips_internal_subagents \
             --test_arg=opted_in_executor_provider_skips_host_discovery_but_injects_discovered_skill \
