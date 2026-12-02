@@ -362,10 +362,13 @@ async fn daemon_startup(command: &str) -> Result<()> {
             }
         } else if command == "bedrock-running" {
             env.remove("AWS_BEARER_TOKEN_BEDROCK");
+            steps.push_back(("APIBaseURL·1/3", b"\x1b"));
             steps.push_back(("UseanAPIkeyoranotherprovider", b"3"));
             steps.push_back(("UseAmazonBedrock", b"2"));
             "Continuewithdetectedcredentials"
         } else if bedrock_onboarding {
+            // Leave ErCode's default API setup to exercise the upstream provider picker.
+            steps.push_back(("APIBaseURL·1/3", b"\x1b"));
             // With GCP disabled, only Bedrock makes the sign-in menu advertise another provider.
             "UseanAPIkeyoranotherprovider"
         } else {
