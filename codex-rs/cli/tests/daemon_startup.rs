@@ -437,6 +437,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
         let mut stdout = spawned.stdout_rx;
         let mut output = String::new();
         let mut initial_agents_screen = String::new();
+        let mut api_setup_visible = false;
         let mut screen = vt100::Parser::new(
             /*rows*/ 40, /*cols*/ 120, /*scrollback_len*/ 0,
         );
@@ -453,8 +454,14 @@ async fn daemon_startup(command: &str) -> Result<()> {
             loop {
                 let bytes = tokio::select! {
                     bytes = stdout.recv() => bytes,
-                    // The first onboarding draw precedes its typeahead drain. Retry the
-                    // main menu shortcut until the submenu appears (it has no option 3).
+                    // The first onboarding draw precedes its typeahead drain. Retry
+                    // Escape only while the default API page remains visible.
+                    () = tokio::time::sleep(Duration::from_millis(/*millis*/ 250)),
+                        if api_setup_visible => {
+                            writer.send(b"\x1b".to_vec()).await?;
+                            continue;
+                        }
+                    // Retry the main menu shortcut until the submenu appears (it has no option 3).
                     () = tokio::time::sleep(Duration::from_millis(/*millis*/ 250)),
                         if steps.front().is_some_and(|(ready, _)| *ready == "UseAmazonBedrock") => {
                             writer.send(b"3".to_vec()).await?;
@@ -485,6 +492,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
                     .chars()
                     .filter(|c| !c.is_whitespace())
                     .collect();
+                api_setup_visible = bedrock_onboarding && text.contains("APIBaseURL·1/3");
                 if let Some((ready, input)) = steps.front()
                     && text.contains(ready)
                 {
