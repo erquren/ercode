@@ -3,6 +3,7 @@ use super::bedrock_auth::BedrockProviderConfig;
 use super::bedrock_auth::clear_user_model_provider_if_bedrock;
 use super::bedrock_auth::prepare_bedrock_provider;
 use super::config_processor::map_error as map_config_error;
+use super::config_processor::refresh_guardian_policy;
 use super::*;
 use crate::auth_mode::auth_mode_to_api;
 use crate::external_auth::ExternalAuthBridge;
@@ -995,14 +996,16 @@ impl AccountRequestProcessor {
     ) {
         let auth_changes = self.auth_manager.auth_change_state_receiver();
         let owner_generation = auth_changes.borrow().owner_generation;
-        if payload.success
-            && let Err(error) = self.read_account(/*request*/ None).await
-        {
+        let logged_in = payload.success;
+        if logged_in && let Err(error) = self.read_account(/*request*/ None).await {
             payload.success = false;
             payload.error = Some(error.to_string());
         }
+        if logged_in && auth_changes.borrow().owner_generation == owner_generation {
+            refresh_guardian_policy(&self.thread_manager).await;
+        }
         // API-key onboarding is a local save, not permission to contact plugin services.
-        if payload.success
+        if logged_in
             && auth_changes.borrow().owner_generation == owner_generation
             && login_allows_remote_plugin_refresh(self.auth_manager.auth_cached().as_ref())
         {
@@ -1014,7 +1017,6 @@ impl AccountRequestProcessor {
             .await;
         }
 
-        let success = payload.success;
         self.outgoing
             .send_account_notification(
                 /*connection_id*/ None,
@@ -1024,7 +1026,7 @@ impl AccountRequestProcessor {
             )
             .await;
 
-        if success {
+        if logged_in {
             let notification = self.current_account_updated_notification();
             self.outgoing
                 .send_account_notification(
@@ -1081,6 +1083,7 @@ impl AccountRequestProcessor {
         self.model_catalog.invalidate().await;
         *self.workspace_routing.lock().await = None;
 
+        refresh_guardian_policy(&self.thread_manager).await;
         Self::maybe_refresh_plugin_caches_for_current_config(
             &self.config_manager,
             &self.thread_manager,
