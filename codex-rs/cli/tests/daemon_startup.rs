@@ -363,14 +363,12 @@ async fn daemon_startup(command: &str) -> Result<()> {
         } else if command == "bedrock-running" {
             env.remove("AWS_BEARER_TOKEN_BEDROCK");
             steps.push_back(("APIBaseURL·1/3", b"\x1b"));
-            steps.push_back(("UseanAPIkeyoranotherprovider", b"3"));
             steps.push_back(("UseAmazonBedrock", b"2"));
             "Continuewithdetectedcredentials"
         } else if bedrock_onboarding {
             // Leave ErCode's default API setup to exercise the upstream provider picker.
             steps.push_back(("APIBaseURL·1/3", b"\x1b"));
-            // With GCP disabled, only Bedrock makes the sign-in menu advertise another provider.
-            "UseanAPIkeyoranotherprovider"
+            "UseAmazonBedrock"
         } else {
             args.extend([command.into(), "--strict-config".into()]);
             if command == "resume" {
@@ -438,6 +436,7 @@ async fn daemon_startup(command: &str) -> Result<()> {
         let mut output = String::new();
         let mut initial_agents_screen = String::new();
         let mut api_setup_visible = false;
+        let mut outer_provider_menu_visible = false;
         let mut screen = vt100::Parser::new(
             /*rows*/ 40, /*cols*/ 120, /*scrollback_len*/ 0,
         );
@@ -461,9 +460,9 @@ async fn daemon_startup(command: &str) -> Result<()> {
                             writer.send(b"\x1b".to_vec()).await?;
                             continue;
                         }
-                    // Retry the main menu shortcut until the submenu appears (it has no option 3).
+                    // Enter the alternate-provider menu only if the outer picker is visible.
                     () = tokio::time::sleep(Duration::from_millis(/*millis*/ 250)),
-                        if steps.front().is_some_and(|(ready, _)| *ready == "UseAmazonBedrock") => {
+                        if outer_provider_menu_visible => {
                             writer.send(b"3".to_vec()).await?;
                             continue;
                         }
@@ -493,6 +492,8 @@ async fn daemon_startup(command: &str) -> Result<()> {
                     .filter(|c| !c.is_whitespace())
                     .collect();
                 api_setup_visible = bedrock_onboarding && text.contains("APIBaseURL·1/3");
+                outer_provider_menu_visible =
+                    bedrock_onboarding && text.contains("UseanAPIkeyoranotherprovider");
                 if let Some((ready, input)) = steps.front()
                     && text.contains(ready)
                 {
