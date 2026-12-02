@@ -73,13 +73,17 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
         terminal_ids_by_process: BTreeMap::new(),
         process_ids_by_terminal: BTreeMap::new(),
         thread_conversation_snapshots: BTreeMap::new(),
+        structured_output_hashes: BTreeMap::new(),
         pending_compaction_replacement_item_ids: BTreeMap::new(),
         code_cell_ids_by_runtime: BTreeMap::new(),
+        last_thread_resume_seq: BTreeMap::new(),
         pending_code_cell_starts: BTreeMap::new(),
         pending_code_cell_lifecycle_events: BTreeMap::new(),
         pending_agent_interaction_edges: Vec::new(),
+        native_tool_deliveries: BTreeMap::new(),
         first_acceptances: BTreeMap::new(),
-        receipt_only_items: BTreeMap::new(),
+        receivable_ids: BTreeMap::new(),
+        snapshot_output_anchors: BTreeSet::new(),
     };
 
     let event_log_path = bundle_dir.join(RAW_EVENT_LOG_FILE_NAME);
@@ -136,6 +140,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
     // Spawn edges prefer the child task message as their target, but a child can
     // fail before that message is ever reduced. Only after replaying the whole
     // bundle do we know which spawn deliveries need the child-thread fallback.
+    reducer.finish_native_tool_deliveries()?;
     reducer.resolve_pending_spawn_edge_fallbacks()?;
     // Cell starts can be queued until their model output arrives. Link only
     // materialized cells, after both sides of the dispatch have been replayed.
@@ -200,13 +205,20 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
     Ok(reducer.rollout)
 }
 
+struct ReceivableItem {
+    item_id: String,
+    awaiting_snapshot: bool,
+}
+
 struct TraceReducer {
     rollout: RolloutTrace,
     payload_reader: PayloadReader,
     /// First (wall time, sequence) by receiving thread and Responses item ID.
     first_acceptances: BTreeMap<String, BTreeMap<String, (i64, crate::RawEventSeq)>>,
-    /// Delivered items awaiting their first model-visible sighting, keyed by thread and wire ID.
-    receipt_only_items: BTreeMap<(String, String), String>,
+    /// First graph item for each receiving thread and Responses wire ID.
+    receivable_ids: BTreeMap<(String, String), ReceivableItem>,
+    /// Accepted tool outputs first encountered in the batch about to be appended.
+    snapshot_output_anchors: BTreeSet<String>,
     next_conversation_item_ordinal: u64,
     next_terminal_operation_ordinal: u64,
     /// Latest session for each thread-local runtime handle; each exec replaces it.
@@ -215,6 +227,8 @@ struct TraceReducer {
     process_ids_by_terminal: BTreeMap<String, String>,
     /// Latest request and its response items, used to reconcile the next request.
     thread_conversation_snapshots: BTreeMap<String, Vec<String>>,
+    /// Full identities for JSON tool outputs whose reduced bodies contain only a preview.
+    structured_output_hashes: BTreeMap<String, [u8; 32]>,
     /// Replacement snapshot installed by compaction but not yet seen in a sampling request.
     ///
     /// The first full request after compaction should compare against the installed replacement
@@ -229,6 +243,8 @@ struct TraceReducer {
     /// tools, and `wait` calls arrive with the runtime-local `cell_id`, so this
     /// index is the one intentional bridge between those namespaces.
     code_cell_ids_by_runtime: BTreeMap<(String, String), String>,
+    /// A late observation from an older dispatch cannot identify a cell in the new runtime.
+    last_thread_resume_seq: BTreeMap<String, crate::RawEventSeq>,
     /// Code-cell starts whose model-visible `custom_tool_call` item has not
     /// been reduced yet.
     ///
@@ -244,13 +260,10 @@ struct TraceReducer {
     /// queued for ownership validation; these lifecycle events wait with it and
     /// are replayed in raw sequence order once the cell materializes.
     pending_code_cell_lifecycle_events: BTreeMap<String, Vec<PendingCodeCellLifecycleEvent>>,
-    /// Multi-agent deliveries whose recipient-side transcript item has not been observed yet.
-    ///
-    /// V2 agent tools enqueue mailbox messages in the target thread. The trace event for the
-    /// sending tool arrives before the recipient inference request materializes that mailbox item
-    /// as a `ConversationItem`, so the reducer keeps the delivery edge pending until it can point
-    /// at the exact model-visible item instead of a coarse thread.
+    /// Legacy collaboration events and automatic agent results lack a source-to-item ID.
     pending_agent_interaction_edges: Vec<PendingAgentInteractionEdge>,
+    /// V2 tool activity and the recipient's history item can arrive in either order.
+    native_tool_deliveries: BTreeMap<String, tool::NativeToolDelivery>,
 }
 
 impl TraceReducer {
@@ -316,7 +329,7 @@ impl TraceReducer {
                 self.end_thread(event.seq, event.wall_time_unix_ms, thread_id, status)?;
             }
             RawTraceEventPayload::ThreadResumed { thread_id } => {
-                self.resume_thread(&thread_id)?;
+                self.resume_thread(&thread_id, event.seq)?;
             }
             RawTraceEventPayload::CodexTurnStarted {
                 codex_turn_id,
@@ -343,14 +356,22 @@ impl TraceReducer {
             }
             RawTraceEventPayload::HistoryItemAccepted {
                 item_id,
+                source_tool_call_id,
                 agent_message_payload,
+                tool_output_payload,
             } => {
                 let thread_id = event
                     .thread_id
                     .context("history acceptance has no thread")?;
                 self.thread_mut(&thread_id)?;
-                if let Some(payload) = agent_message_payload {
-                    self.record_agent_receipt(
+                if let Some(source) = source_tool_call_id {
+                    self.record_agent_message_target(source, thread_id.clone(), item_id.clone())?;
+                }
+                // Keep the acceptance edge even when a capture limit hid the receipt body.
+                if let Some(payload) = agent_message_payload.or(tool_output_payload)
+                    && payload.capture.is_complete()
+                {
+                    self.record_accepted_item(
                         &thread_id,
                         event.codex_turn_id,
                         event.wall_time_unix_ms,
@@ -373,6 +394,7 @@ impl TraceReducer {
                 request_payload,
                 prepared_prompt_payload,
                 warmup_context_payload,
+                stripped_tool_output_ids,
             } => {
                 self.start_inference_call(
                     event.seq,
@@ -386,6 +408,7 @@ impl TraceReducer {
                         request_payload,
                         prepared_prompt_payload,
                         warmup_context_payload,
+                        stripped_tool_output_ids,
                     },
                 )?;
             }
@@ -435,6 +458,23 @@ impl TraceReducer {
                 exec_tool_call_id,
             } => {
                 self.resolve_stdin_target(&tool_call_id, &exec_tool_call_id)?;
+            }
+            RawTraceEventPayload::CodeCellWaitTargetResolved {
+                tool_call_id,
+                runtime_cell_id,
+            } => {
+                self.link_confirmed_wait(
+                    event
+                        .thread_id
+                        .as_deref()
+                        .context("confirmed wait missing thread")?,
+                    event
+                        .codex_turn_id
+                        .as_deref()
+                        .context("confirmed wait missing turn")?,
+                    tool_call_id,
+                    runtime_cell_id,
+                )?;
             }
             RawTraceEventPayload::ToolCallRuntimeStarted {
                 tool_call_id,
@@ -495,6 +535,7 @@ impl TraceReducer {
                     wall_time_unix_ms: event.wall_time_unix_ms,
                     thread_id,
                     codex_turn_id: event.codex_turn_id,
+                    wait_tool_call_ids: Vec::new(),
                     started: StartedCodeCell {
                         code_cell_id: reduced_code_cell_id,
                         runtime_cell_id,

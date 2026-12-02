@@ -138,6 +138,8 @@ class ErCodePackageTest(unittest.TestCase):
                     str(fixture),
                     "--code-mode-host-bin",
                     str(fixture),
+                    "--exec-server-bin",
+                    str(fixture),
                     "--rg-bin",
                     str(fixture),
                     "--strip",
@@ -159,7 +161,7 @@ class ErCodePackageTest(unittest.TestCase):
                 with zipfile.ZipFile(archive) as packaged:
                     entries = packaged.namelist()
                     self.assertIn(f"bin/{name}", entries)
-                    canonical = "bin/codex.exe" if windows else "bin/codex"
+                    canonical = "bin/er.exe" if windows else "bin/er"
                     self.assertIn(canonical, entries)
                     self.assertEqual(
                         packaged.read(canonical), packaged.read(f"bin/{name}")
