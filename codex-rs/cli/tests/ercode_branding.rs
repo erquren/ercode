@@ -28,7 +28,7 @@ fn help_and_version_use_ercode() -> Result<()> {
         .args(["exec", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: er exec"));
+        .stdout(predicate::str::contains("Usage: ercode exec"));
     Ok(())
 }
 
