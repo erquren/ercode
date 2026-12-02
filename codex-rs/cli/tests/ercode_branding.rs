@@ -17,30 +17,35 @@ fn help_and_version_use_ercode() -> Result<()> {
         .arg("--help")
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: ercode "))
+        .stdout(predicate::str::contains("Usage: er "))
         .stdout(predicate::str::contains("independent fork of OpenAI Codex"));
     ercode_command(&home)?
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::starts_with("ercode "));
+        .stdout(predicate::str::starts_with("er "));
     ercode_command(&home)?
         .args(["exec", "--help"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: ercode exec"));
+        .stdout(predicate::str::contains("Usage: er exec"));
     Ok(())
 }
 
 #[test]
 fn shell_completions_target_ercode() -> Result<()> {
     let home = TempDir::new()?;
-    for shell in ["bash", "zsh", "fish", "powershell"] {
+    for (shell, command_registration) in [
+        ("bash", "_er()"),
+        ("zsh", "#compdef er"),
+        ("fish", "complete -c er "),
+        ("powershell", "-CommandName 'er'"),
+    ] {
         ercode_command(&home)?
             .args(["completion", shell])
             .assert()
             .success()
-            .stdout(predicate::str::contains("ercode"));
+            .stdout(predicate::str::contains(command_registration));
     }
     Ok(())
 }

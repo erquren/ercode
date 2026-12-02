@@ -673,7 +673,7 @@ fn tui_session_commands_reject_conflicting_remotes_before_token_lookup() -> Resu
         assert!(!output.status.success());
         assert!(
             stderr.contains(&format!(
-                "`codex {command}` received conflicting remote server endpoints"
+                "`ercode {command}` received conflicting remote server endpoints"
             )),
             "{command}: {stderr}"
         );
