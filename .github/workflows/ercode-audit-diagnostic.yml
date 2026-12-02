@@ -5,45 +5,28 @@ on:
 permissions:
   contents: read
 jobs:
-  bazel-lock:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+  macos-runner:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-26]
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          ref: 5074f530b3d8d394b58b647898b04dfbeafef1e7
-          persist-credentials: false
-      - name: Prepare Bazel CI
-        uses: ./.github/actions/prepare-bazel-ci
-        with:
-          target: x86_64-unknown-linux-gnu
-          cache-scope: bazel-test
-      - name: Regenerate and check Bazel dependency lock
+      - name: Confirm hosted ARM64 runner
         shell: bash
         run: |
           set -euo pipefail
-          bazel query --lockfile_mode=update '//codex-rs/linux-sandbox:all'
-          bazel query --lockfile_mode=error '//codex-rs/linux-sandbox:all'
-          git diff --stat -- MODULE.bazel.lock
-          git diff -- MODULE.bazel.lock > "$RUNNER_TEMP/module-lock.patch"
-          if [ "$(wc -c < "$RUNNER_TEMP/module-lock.patch")" -le 45000 ]; then
-            cat "$RUNNER_TEMP/module-lock.patch"
-          fi
-      - name: Retain regenerated lock and diff
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: ercode-bazel-lock
-          path: |
-            MODULE.bazel.lock
-            ${{ runner.temp }}/module-lock.patch
-          retention-days: 3
+          uname -m
+          sw_vers
+          test "$(uname -m)" = arm64
   windows-cli:
     runs-on: windows-2022
     timeout-minutes: 160
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 5074f530b3d8d394b58b647898b04dfbeafef1e7
+          ref: 43d5f84e79bff225821773d5717bb578bb83574c
           persist-credentials: false
       - name: Prepare Bazel CI
         uses: ./.github/actions/prepare-bazel-ci
@@ -65,9 +48,4 @@ jobs:
             --windows-cross-compile \
             --remote-download-toplevel \
             -- test --test_output=errors -- \
-            //codex-rs/cli:cli-queue-test \
-            //codex-rs/cli:cli-app_server_proxy-test \
-            //codex-rs/cli:cli-sandbox_cloud_config-test \
-            //codex-rs/cli:cli-ercode_branding-test \
-            //codex-rs/cli:er-bin-unit-tests \
             //codex-rs/cli:cli-daemon_startup-test
