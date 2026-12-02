@@ -28,5 +28,18 @@ jobs:
           git rev-parse HEAD
           rc=0
           NO_COLOR=1 "$RUNNER_TEMP/cargo-deny" --log-level warn --manifest-path ./codex-rs/Cargo.toml --all-features check > "$RUNNER_TEMP/audit.log" 2>&1 || rc=$?
-          tail -n 160 "$RUNNER_TEMP/audit.log"
+          printf '\n=== Error headlines ===\n'
+          sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' "$RUNNER_TEMP/audit.log" | grep -Ei '(^error([[:punct:]]|[[:space:]])|^advisories|error:|RUSTSEC-.*(vulnerab|unsound|unmaintained|yank))' || true
+          printf '\n=== First 60 lines ===\n'
+          head -n 60 "$RUNNER_TEMP/audit.log"
+          printf '\n=== End summary ===\n'
+          tail -n 15 "$RUNNER_TEMP/audit.log"
           exit "$rc"
+      - name: Retain the dependency audit log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ercode-01730-audit-log
+          path: ${{ runner.temp }}/audit.log
+          retention-days: 3
+          if-no-files-found: warn
