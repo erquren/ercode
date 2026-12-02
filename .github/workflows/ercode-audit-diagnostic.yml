@@ -55,3 +55,36 @@ jobs:
             ${{ runner.temp }}/Cargo.lock
           retention-days: 3
           if-no-files-found: warn
+
+  windows-cli:
+    runs-on: windows-2022
+    timeout-minutes: 160
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: d01ec2104799ab3e48ac51201d3e6c4be1ed450c
+          persist-credentials: false
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare native Windows audio dependencies
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Run focused Windows CLI regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary \
+            --print-failed-test-logs \
+            --windows-cross-compile \
+            --remote-download-toplevel \
+            -- test --test_output=errors -- \
+            //codex-rs/cli:cli-queue-test \
+            //codex-rs/cli:cli-app_server_proxy-test \
+            //codex-rs/cli:cli-sandbox_cloud_config-test \
+            //codex-rs/cli:cli-ercode_branding-test
