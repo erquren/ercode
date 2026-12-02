@@ -22,7 +22,7 @@ jobs:
         uses: ./.github/actions/setup-bazel-windows
         with:
           target: x86_64-pc-windows-msvc
-      - name: Run focused Windows CLI regression tests
+      - name: Run focused Windows core regression tests
         shell: bash
         run: |
           set -euo pipefail
@@ -32,5 +32,8 @@ jobs:
             --print-failed-test-logs \
             --windows-cross-compile \
             --remote-download-toplevel \
-            -- test --test_output=errors -- \
-            //codex-rs/cli:cli-daemon_startup-test
+            -- test --test_output=errors --test_sharding_strategy=disabled \
+            --test_arg=responses_mode_stream_cli \
+            --test_arg=subagent_stop_replaces_stop_and_skips_internal_subagents \
+            --test_arg=opted_in_executor_provider_skips_host_discovery_but_injects_discovered_skill \
+            -- //codex-rs/core:core-all-test
