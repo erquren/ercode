@@ -29,6 +29,8 @@ def brand_package(package_dir: Path, repo_root: Path = REPO_ROOT) -> None:
     if metadata.get("variant") != "codex" or old_entrypoint not in (
         "bin/codex",
         "bin/codex.exe",
+        "bin/er",
+        "bin/er.exe",
     ):
         raise ValueError("Expected a canonical codex CLI package")
     name = "ercode.exe" if old_entrypoint.endswith(".exe") else "ercode"
