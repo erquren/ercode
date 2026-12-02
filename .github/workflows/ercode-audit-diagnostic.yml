@@ -5,28 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  macos-runner:
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [macos-15, macos-26]
-    runs-on: ${{ matrix.image }}
-    timeout-minutes: 5
-    steps:
-      - name: Confirm hosted ARM64 runner
-        shell: bash
-        run: |
-          set -euo pipefail
-          uname -m
-          sw_vers
-          test "$(uname -m)" = arm64
   windows-cli:
     runs-on: windows-2022
     timeout-minutes: 160
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
-          ref: 43d5f84e79bff225821773d5717bb578bb83574c
+          ref: ed18abcacbc127c373ba3b791f029c7ca3f619ab
           persist-credentials: false
       - name: Prepare Bazel CI
         uses: ./.github/actions/prepare-bazel-ci
