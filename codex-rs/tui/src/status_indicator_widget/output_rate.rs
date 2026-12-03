@@ -143,9 +143,9 @@ mod tests {
     fn raw_reasoning_and_summaries_are_not_double_counted() {
         let start = Instant::now();
         let mut rate = OutputRate::new(start);
-        rate.record_reasoning("raw-item", &"r".repeat(136), true, start);
-        rate.record_reasoning("raw-item", &"s".repeat(40), false, start);
-        rate.record_reasoning("summary-only", &"s".repeat(20), false, start);
+        rate.record_reasoning("raw-item", &"r".repeat(136), /*raw*/ true, start);
+        rate.record_reasoning("raw-item", &"s".repeat(40), /*raw*/ false, start);
+        rate.record_reasoning("summary-only", &"s".repeat(20), /*raw*/ false, start);
         rate.record("text", start);
         assert_eq!(
             rate.tokens_per_second(start + Duration::from_secs(1)),

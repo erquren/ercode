@@ -1314,7 +1314,13 @@ async fn turn_start_emits_raw_response_completed_with_upstream_usage(
     expected_amount: Option<&str>,
     extra: Option<Value>,
 ) -> Result<()> {
-    assert_response_usage_notification(upstream_metadata, expected_amount, extra, true).await
+    assert_response_usage_notification(
+        upstream_metadata,
+        expected_amount,
+        extra,
+        /*raw_events*/ true,
+    )
+    .await
 }
 
 #[tokio::test]
@@ -1323,7 +1329,7 @@ async fn turn_start_reports_numeric_usage_without_raw_provider_metadata() -> Res
         Some(json!({ "amount": "0.125" })),
         Some("0.125"),
         Some(json!({ "private": "provider metadata" })),
-        false,
+        /*raw_events*/ false,
     )
     .await
 }

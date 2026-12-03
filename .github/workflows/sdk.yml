@@ -119,7 +119,10 @@ jobs:
           install_dir="${GITHUB_WORKSPACE}/.tmp/sdk-ci"
           mkdir -p "${install_dir}"
           install -m 755 "${bazel_output_paths[@]}" "${install_dir}"
-          echo "CODEX_EXEC_PATH=${install_dir}/codex" >> "$GITHUB_ENV"
+          # The upstream :codex target is an alias; the fork's executable is er.
+          test -x "${install_dir}/er"
+          test -x "${install_dir}/codex-code-mode-host"
+          echo "CODEX_EXEC_PATH=${install_dir}/er" >> "$GITHUB_ENV"
 
       - name: Warm up Bazel-built codex
         shell: bash

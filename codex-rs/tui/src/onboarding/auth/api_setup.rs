@@ -464,7 +464,7 @@ mod tests {
         };
         let area = Rect::new(0, 0, 100, 16);
         let mut buffer = Buffer::empty(area);
-        render_api_setup(area, &mut buffer, &state, None);
+        render_api_setup(area, &mut buffer, &state, /*error*/ None);
         let rendered = buffer
             .content
             .iter()
