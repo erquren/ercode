@@ -362,12 +362,10 @@ async fn daemon_startup(command: &str) -> Result<()> {
             }
         } else if command == "bedrock-running" {
             env.remove("AWS_BEARER_TOKEN_BEDROCK");
-            steps.push_back(("APIBaseURL·1/3", b"\x1b"));
             steps.push_back(("UseAmazonBedrock", b"2"));
             "Continuewithdetectedcredentials"
         } else if bedrock_onboarding {
             // Leave ErCode's default API setup to exercise the upstream provider picker.
-            steps.push_back(("APIBaseURL·1/3", b"\x1b"));
             "UseAmazonBedrock"
         } else {
             args.extend([command.into(), "--strict-config".into()]);
@@ -453,9 +451,9 @@ async fn daemon_startup(command: &str) -> Result<()> {
             loop {
                 let bytes = tokio::select! {
                     bytes = stdout.recv() => bytes,
-                    // The first onboarding draw precedes its typeahead drain. Retry
-                    // Escape only while the default API page remains visible.
-                    () = tokio::time::sleep(Duration::from_millis(/*millis*/ 250)),
+                    // The first draw precedes the bounded one-second input drain.
+                    // Leave that window quiet before sending Escape from the fixture.
+                    () = tokio::time::sleep(Duration::from_millis(/*millis*/ 1_250)),
                         if api_setup_visible => {
                             writer.send(b"\x1b".to_vec()).await?;
                             continue;

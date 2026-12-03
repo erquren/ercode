@@ -262,6 +262,9 @@ trust_level = "trusted"
             helpers.push("codex-resources/bwrap");
         }
         for helper in helpers {
+            #[cfg(windows)]
+            fs::write(package.join(helper), b"runtime fixture")?;
+            #[cfg(unix)]
             codex_utils_cargo_bin::write_executable(
                 &package.join(helper),
                 /*script*/ "fixture",
