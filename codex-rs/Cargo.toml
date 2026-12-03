@@ -687,6 +687,7 @@ inherits = "test"
 opt-level = 0
 
 [patch.crates-io]
+rtc-dtls = { path = "../third_party/rtc-dtls" }
 crypto_box = { path = "../third_party/crypto_box" }
 clatter = { path = "../third_party/clatter" }
 # Preserve Rama alpha APIs while using the maintained Hickory 0.26 networking stack.
