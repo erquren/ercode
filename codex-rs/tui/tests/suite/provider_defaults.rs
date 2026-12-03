@@ -156,19 +156,13 @@ requires_openai_auth = true
         &["--profile", "work", "--no-daemon", "verify the gateway"],
     )?;
     terminal
-        .wait_for_screen("Sign in another way")
+        .wait_for_screen("API Base URL")
         .with_context(|| terminal.screen_contents())?;
-    // Startup drains input after its first draw. Retry the menu shortcut until it is accepted.
-    let deadline = std::time::Instant::now() + Duration::from_secs(/*secs*/ 30);
-    while !terminal.screen_contains("Use a custom provider or gateway") {
-        ensure!(
-            std::time::Instant::now() < deadline,
-            "gateway option missing: {}",
-            terminal.screen_contents()
-        );
-        terminal.write_input(b"2")?;
-        terminal.read_output(Duration::from_millis(/*millis*/ 50))?;
-    }
+    // ErCode opens API setup first. Let startup finish draining queued input
+    // before Escape returns to the alternate provider picker.
+    tokio::time::sleep(Duration::from_millis(/*millis*/ 1250)).await;
+    terminal.write_input(b"\x1b")?;
+    terminal.wait_for_screen("Use a custom provider or gateway")?;
     // Arrow navigation avoids carrying the menu shortcut across two screens.
     terminal.write_input(b"\x1b[B\r")?;
     terminal.wait_for_screen("Office gateway")?;

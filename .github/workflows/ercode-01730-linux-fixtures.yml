@@ -1,0 +1,60 @@
+name: ErCode 0.173.0 Linux focused regression
+on:
+  push:
+    branches: [ci/ercode-01730-linux-fixtures]
+permissions:
+  contents: read
+jobs:
+  linux-tui-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 225
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Free standard Linux runner disk space
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - name: Prepare native Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Exercise targeted TUI and CLI tests, retaining focused failure output
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-focused-tests.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=errors --test_verbose_timeout_warnings \
+            --flaky_test_attempts=1 \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-unit-tests //codex-rs/tui:tui-all-test \
+            //codex-rs/cli:cli-app_server-test //codex-rs/cli:cli-worktree-test \
+            //codex-rs/cli:cli-doctor_enterprise_network-test >"$log" 2>&1 || status=$?
+          python3 - "$log" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          text = Path(sys.argv[1]).read_text(errors="replace")
+          text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+          traces = re.compile(r"panicked at|^Error:|assertion.*failed|\.\.\. FAILED|^snapshot:|^-old snapshot|^\+new results", re.I)
+          summaries = re.compile(r"(//codex-rs/.* (PASSED|FAILED|TIMEOUT|NO STATUS|FLAKY)|^ERROR:|^Executed [0-9]|No space left)")
+          # Print bounded test outcome and error headings rather than whole mocked RPC transcripts.
+          for pattern, limit in ((summaries, 80), (traces, 150)):
+              seen = set()
+              for line in text.splitlines():
+                  if pattern.search(line) and line not in seen:
+                      print(line[:380])
+                      seen.add(line)
+                      if len(seen) >= limit:
+                          break
+          print("Raw test log captured locally by this job.")
+          PY
+          exit "$status"

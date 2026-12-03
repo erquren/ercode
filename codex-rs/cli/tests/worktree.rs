@@ -328,7 +328,7 @@ trust_level = "trusted"
     ] {
         env.remove(key);
     }
-    // Keep the managed package local; no installer or updater participates in this test.
+    // Keep daemon installation and updates scoped to the temporary home.
     struct StopDaemon(Command);
     impl Drop for StopDaemon {
         fn drop(&mut self) {
@@ -345,17 +345,39 @@ trust_level = "trusted"
         #[cfg(not(unix))]
         fs::hard_link(&program, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&program, &managed))?;
-        fs::create_dir(home.join("app-server-daemon"))?;
-        fs::write(
-            home.join("app-server-daemon/settings.json"),
-            r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
-        )?;
     }
+    fs::create_dir(home.join("app-server-daemon"))?;
+    fs::write(
+        home.join("app-server-daemon/settings.json"),
+        r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
+    )?;
     let mut daemon_stop = Command::new(&program);
     daemon_stop
+        .env_clear()
         .envs(&env)
         .args(["app-server", "daemon", "stop"]);
     let _daemon = StopDaemon(daemon_stop);
+    #[cfg(windows)]
+    let can_start_daemon = !codex_app_server_daemon::is_elevated()?;
+    #[cfg(not(windows))]
+    let can_start_daemon = true;
+    if backend == "embedded" && can_start_daemon {
+        // The local replace command requires an existing selected package.
+        // Seed it through the real local installer, then stop the server so
+        // the launches below still exercise the embedded backend.
+        for action in ["start", "stop"] {
+            let output = Command::new(&program)
+                .env_clear()
+                .envs(&env)
+                .args(["app-server", "daemon", action])
+                .output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "fixture daemon {action} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
     // Every launch, including rejection cases, exercises the same CLI feature opt-in.
     let worktree_args: Vec<String> = vec![
         "--worktree".into(),
