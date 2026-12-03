@@ -88,6 +88,25 @@ async fn sign_in(server: &mut TestAppServer) -> Result<()> {
     Ok(())
 }
 
+// Save a name for the current provider to refresh the live catalog without
+// replacing credentials. A local API-key save deliberately leaves refresh offline.
+async fn refresh_current_provider(server: &mut TestAppServer, provider_id: &str) -> Result<()> {
+    let id = server
+        .send_request(
+            "modelProvider/config/write",
+            Some(json!({
+                "settings": {
+                    "type": "customGateway",
+                    "providerId": provider_id,
+                    "name": "Updated gateway name"
+                }
+            })),
+        )
+        .await?;
+    let _: ModelProviderConfigWriteResponse = server.read_response(id).await?;
+    Ok(())
+}
+
 #[test_case("other"; "selection_changes")]
 #[test_case("gateway"; "definition_changes")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -180,7 +199,7 @@ requires_openai_auth = true
     };
     let updated = format!("model_provider = '{required_selection}'\n{updated_providers}");
     std::fs::write(&requirements_path, &updated)?;
-    sign_in(&mut server).await?;
+    refresh_current_provider(&mut server, "gateway").await?;
     let switched = list_models(&mut server).await?;
     assert_eq!(
         switched
@@ -229,7 +248,7 @@ requires_openai_auth = true
     );
     // Removing the requirement restores the user-configured provider in this process.
     std::fs::remove_file(requirements_path)?;
-    sign_in(&mut server).await?;
+    refresh_current_provider(&mut server, required_selection).await?;
     assert_eq!(list_models(&mut server).await?, initial);
     Ok(())
 }

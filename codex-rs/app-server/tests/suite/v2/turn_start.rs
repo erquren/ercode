@@ -1406,12 +1406,17 @@ async fn assert_response_usage_notification(
         mcp.read_stream_until_notification_message("rawResponse/completed"),
     )
     .await??;
+    let expected_wire_metadata = if raw_events {
+        &expected_metadata
+    } else {
+        &Value::Null
+    };
     assert_eq!(
         notification
             .params
             .as_ref()
             .and_then(|params| params.get("usageMetadata")),
-        Some(&expected_metadata),
+        Some(expected_wire_metadata),
     );
     let notification: codex_app_server_protocol::ServerNotification = notification.try_into()?;
     let codex_app_server_protocol::ServerNotification::RawResponseCompleted(notification) =
@@ -5132,6 +5137,14 @@ async fn direct_input_to_multi_agent_v2_subagent_is_rejected(
         &server,
         |req: &wiremock::Request| body_contains(req, "followup-child"),
         responses::sse(vec![responses::ev_completed("resp-followup-done")]),
+    )
+    .await;
+    // If the child finishes while the parent is still processing the tool
+    // result, its completion notification can cause one more model request.
+    let _followup_after_child_completion = responses::mount_sse_once_match(
+        &server,
+        |req: &wiremock::Request| body_contains(req, "followup-child"),
+        responses::sse(vec![responses::ev_completed("resp-followup-after-child")]),
     )
     .await;
     let completion = mcp

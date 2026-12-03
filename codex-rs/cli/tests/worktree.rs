@@ -235,6 +235,60 @@ trust_level = "trusted"
         codex_config::types::AuthCredentialsStoreMode::File,
     )?;
     let program = codex_utils_cargo_bin::cargo_bin("er")?;
+    let program = if backend == "embedded" {
+        // This fork only updates the daemon from a reviewed local package.
+        let package = root.join("reviewed-cli");
+        for dir in ["bin", "codex-path", "codex-resources"] {
+            fs::create_dir_all(package.join(dir))?;
+        }
+        let entrypoint = if cfg!(windows) {
+            "bin/er.exe"
+        } else {
+            "bin/er"
+        };
+        let packaged = package.join(entrypoint);
+        codex_utils_cargo_bin::copy_executable(&program, &packaged)?;
+        let mut helpers = if cfg!(windows) {
+            vec![
+                "bin/codex-code-mode-host.exe",
+                "codex-path/rg.exe",
+                "codex-resources/codex-command-runner.exe",
+                "codex-resources/codex-windows-sandbox-setup.exe",
+            ]
+        } else {
+            vec!["bin/codex-code-mode-host", "codex-path/rg"]
+        };
+        if cfg!(target_os = "linux") {
+            helpers.push("codex-resources/bwrap");
+        }
+        for helper in helpers {
+            codex_utils_cargo_bin::write_executable(
+                &package.join(helper),
+                /*script*/ "fixture",
+            )?;
+        }
+        let target_os = if cfg!(windows) {
+            "pc-windows-msvc"
+        } else if cfg!(target_os = "macos") {
+            "apple-darwin"
+        } else if cfg!(target_env = "musl") {
+            "unknown-linux-musl"
+        } else {
+            "unknown-linux-gnu"
+        };
+        fs::write(
+            package.join("codex-package.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "layoutVersion": 1,
+                "version": env!("CARGO_PKG_VERSION"),
+                "target": format!("{}-{target_os}", std::env::consts::ARCH),
+                "entrypoint": entrypoint,
+            }))?,
+        )?;
+        packaged
+    } else {
+        program
+    };
     // Keep cold Rosetta translation outside the timed startup assertions.
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     anyhow::ensure!(
@@ -278,7 +332,7 @@ trust_level = "trusted"
             let _ = self.0.output();
         }
     }
-    let _daemon = if backend == "daemon" {
+    if backend == "daemon" {
         let bin = home.join("packages/app-server-daemon/current/bin");
         fs::create_dir_all(&bin)?;
         let managed = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
@@ -293,14 +347,12 @@ trust_level = "trusted"
             home.join("app-server-daemon/settings.json"),
             r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
         )?;
-        let mut daemon_stop = Command::new(&program);
-        daemon_stop
-            .envs(&env)
-            .args(["app-server", "daemon", "stop"]);
-        Some(StopDaemon(daemon_stop))
-    } else {
-        None
-    };
+    }
+    let mut daemon_stop = Command::new(&program);
+    daemon_stop
+        .envs(&env)
+        .args(["app-server", "daemon", "stop"]);
+    let _daemon = StopDaemon(daemon_stop);
     // Every launch, including rejection cases, exercises the same CLI feature opt-in.
     let worktree_args: Vec<String> = vec![
         "--worktree".into(),
@@ -611,7 +663,10 @@ trust_level = "trusted"
         if matches!(startup_result, Ok(Ok(()))) && renamed.is_ok() {
             if !fork && backend == "embedded" {
                 for (input, expected) in [
-                    ("/daemon\r", "Install latest public stable"),
+                    (
+                        "/daemon\r",
+                        "Disabled for ercode: would install upstream Codex",
+                    ),
                     ("\r", "Update and exit"),
                     ("\x1b[B\r", "Updating the local background server..."),
                 ] {
