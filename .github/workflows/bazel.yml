@@ -128,14 +128,18 @@ jobs:
             --test_verbose_timeout_warnings
             --build_metadata=COMMIT_SHA=${GITHUB_SHA}
           )
-          if [[ "${{ matrix.target }}" == x86_64-unknown-linux-gnu && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
             # Keep the hosted full test graph within the runner disk budget.
             # Preserve all test targets and their assertions; the release and
             # verify-release-build jobs still use the normal symbol settings.
             bazel_test_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
             bazel_test_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
-            df -h "$RUNNER_TEMP"
-            trap 'df -h "$RUNNER_TEMP" || true' EXIT
+            report_bazel_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_bazel_disk
+            trap report_bazel_disk EXIT
           fi
           ./.github/scripts/run-bazel-ci.sh \
             "${bazel_wrapper_args[@]}" \
