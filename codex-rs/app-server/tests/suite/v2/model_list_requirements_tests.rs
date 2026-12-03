@@ -88,8 +88,8 @@ async fn sign_in(server: &mut TestAppServer) -> Result<()> {
     Ok(())
 }
 
-// Save a name for the current provider to refresh the live catalog without
-// replacing credentials. A local API-key save deliberately leaves refresh offline.
+// Revalidate the current provider without editing managed fields or signing in again.
+// A successful empty provider patch invalidates its catalog without persisting config edits.
 async fn refresh_current_provider(server: &mut TestAppServer, provider_id: &str) -> Result<()> {
     let id = server
         .send_request(
@@ -97,8 +97,7 @@ async fn refresh_current_provider(server: &mut TestAppServer, provider_id: &str)
             Some(json!({
                 "settings": {
                     "type": "customGateway",
-                    "providerId": provider_id,
-                    "name": "Updated gateway name"
+                    "providerId": provider_id
                 }
             })),
         )
@@ -192,6 +191,30 @@ requires_openai_auth = true
             .is_empty()
     );
 
+    // An explicit edit to a managed provider remains forbidden. Invalidation must not
+    // depend on changing either the effective policy or the writable user config.
+    let user_config = home.path().join("config.toml");
+    let original_user_config = std::fs::read(&user_config)?;
+    let id = server
+        .send_request(
+            "modelProvider/config/write",
+            Some(json!({
+                "settings": {
+                    "type": "customGateway",
+                    "providerId": "gateway",
+                    "name": "Rejected gateway edit"
+                }
+            })),
+        )
+        .await?;
+    let rejected = server
+        .read_stream_until_error_message(RequestId::Integer(id))
+        .await?;
+    assert_eq!(
+        rejected.error.data,
+        Some(json!({"config_write_error_code": "configLayerReadonly"}))
+    );
+
     let updated_providers = if required_selection == "gateway" {
         providers.replace(&gateway.uri(), &other.uri())
     } else {
@@ -250,6 +273,7 @@ requires_openai_auth = true
     std::fs::remove_file(requirements_path)?;
     refresh_current_provider(&mut server, required_selection).await?;
     assert_eq!(list_models(&mut server).await?, initial);
+    assert_eq!(std::fs::read(user_config)?, original_user_config);
     Ok(())
 }
 
