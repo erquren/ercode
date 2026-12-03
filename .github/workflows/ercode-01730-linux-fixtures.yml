@@ -45,7 +45,7 @@ jobs:
           text = Path(sys.argv[1]).read_text(errors="replace")
           text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
           traces = re.compile(r"panicked at|^Error:|assertion.*failed|\.\.\. FAILED|^snapshot:|^-old snapshot|^\+new results", re.I)
-          summaries = re.compile(r"(//codex-rs/.* (PASSED|FAILED|TIMEOUT|NO STATUS|FLAKY)|^ERROR:|^Executed [0-9]|No space left)")
+          summaries = re.compile(r"(//codex-rs/.* (PASSED|FAILED|TIMEOUT|NO STATUS|FLAKY)|^ERROR:|^Executed [0-9]|No space left|^fixture telemetry:)")
           # Print bounded test outcome and error headings rather than whole mocked RPC transcripts.
           for pattern, limit in ((summaries, 80), (traces, 150)):
               seen = set()

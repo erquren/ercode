@@ -803,6 +803,14 @@ trust_level = "trusted"
                     ("shutdown_grace_setting", "configured"),
                 ]);
             }
+            for (key, expected) in &expected_tags {
+                if tags.get(key) != Some(expected) {
+                    eprintln!(
+                        "fixture telemetry: {key}: expected {expected:?}; actual {:?}",
+                        tags.get(key)
+                    );
+                }
+            }
             assert_eq!(tags, expected_tags);
             let observations = exported
                 .iter()
