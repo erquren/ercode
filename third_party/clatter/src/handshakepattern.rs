@@ -2,8 +2,10 @@
 
 use arrayvec::ArrayVec;
 
-use crate::constants::{MAX_HS_MESSAGES_PER_ROLE, MAX_TOKENS_PER_HS_MESSAGE};
-use crate::error::{PatternError, PatternResult};
+use crate::constants::MAX_HS_MESSAGES_PER_ROLE;
+use crate::constants::MAX_TOKENS_PER_HS_MESSAGE;
+use crate::error::PatternError;
+use crate::error::PatternResult;
 
 /// Handshake pattern type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1487,7 +1489,9 @@ pub fn noise_hybrid_ix_psk2() -> HandshakePattern {
 
 #[cfg(test)]
 mod tests {
-    use crate::handshakepattern::{HandshakePattern, HandshakeType, Token};
+    use crate::handshakepattern::HandshakePattern;
+    use crate::handshakepattern::HandshakeType;
+    use crate::handshakepattern::Token;
 
     #[test]
     fn resolve_dh() {

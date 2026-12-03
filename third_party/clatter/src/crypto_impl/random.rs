@@ -1,6 +1,7 @@
 use core::num::NonZeroU32;
 
-use rand_core::{CryptoRng, RngCore};
+use rand_core::CryptoRng;
+use rand_core::RngCore;
 
 const RNG_FAILURE_MSG: &str = "Clatter default RNG: system failure";
 

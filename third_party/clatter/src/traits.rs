@@ -1,18 +1,25 @@
 //! Common traits used throughout the crate
 
 use arrayvec::ArrayString;
-pub use rand_core::{CryptoRng, RngCore};
+pub use rand_core::CryptoRng;
+pub use rand_core::RngCore;
 use zeroize::Zeroize;
 
+use crate::KeyPair;
 use crate::bytearray::ByteArray;
 use crate::cipherstate::CipherStates;
-use crate::constants::{MAX_KEY_LEN, MAX_MESSAGE_LEN, MAX_TAG_LEN};
-use crate::error::{CipherResult, DhResult, HandshakeError, HandshakeResult, KemResult};
+use crate::constants::MAX_KEY_LEN;
+use crate::constants::MAX_MESSAGE_LEN;
+use crate::constants::MAX_TAG_LEN;
+use crate::error::CipherResult;
+use crate::error::DhResult;
+use crate::error::HandshakeError;
+use crate::error::HandshakeResult;
+use crate::error::KemResult;
 use crate::handshakepattern::HandshakePattern;
 use crate::handshakestate::HandshakeStatus;
 use crate::symmetricstate::SymmetricState;
 use crate::transportstate::TransportState;
-use crate::KeyPair;
 
 /// Common trait for all crypto components
 pub trait CryptoComponent: Clone {

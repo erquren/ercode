@@ -9,10 +9,12 @@
     feature = "std"
 ))]
 
-use crypto_box::{
-    aead::{generic_array::GenericArray, Aead, AeadInPlace, OsRng},
-    PublicKey, SecretKey,
-};
+use crypto_box::PublicKey;
+use crypto_box::SecretKey;
+use crypto_box::aead::Aead;
+use crypto_box::aead::AeadInPlace;
+use crypto_box::aead::OsRng;
+use crypto_box::aead::generic_array::GenericArray;
 use curve25519_dalek::EdwardsPoint;
 use hex_literal::hex;
 

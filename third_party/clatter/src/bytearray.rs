@@ -13,7 +13,8 @@
 use core::fmt::Debug;
 
 use arrayvec::ArrayVec;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::Zeroize;
+use zeroize::ZeroizeOnDrop;
 
 /// Simple trait used throughout the codebase to provide portable array operations.
 ///

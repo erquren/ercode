@@ -1,8 +1,12 @@
-use x25519_dalek::{PublicKey, StaticSecret};
+use x25519_dalek::PublicKey;
+use x25519_dalek::StaticSecret;
 
-use crate::bytearray::{ByteArray, SensitiveByteArray};
-use crate::traits::{CryptoComponent, Dh, Rng};
 use crate::KeyPair;
+use crate::bytearray::ByteArray;
+use crate::bytearray::SensitiveByteArray;
+use crate::traits::CryptoComponent;
+use crate::traits::Dh;
+use crate::traits::Rng;
 
 /// X25519 DH implementation
 #[derive(Clone)]

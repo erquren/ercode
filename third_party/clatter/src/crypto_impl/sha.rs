@@ -1,7 +1,9 @@
 use sha2::Digest;
 
-use crate::bytearray::{ByteArray, SensitiveByteArray};
-use crate::traits::{CryptoComponent, Hash};
+use crate::bytearray::ByteArray;
+use crate::bytearray::SensitiveByteArray;
+use crate::traits::CryptoComponent;
+use crate::traits::Hash;
 
 /// SHA-512 hasher implementation
 #[derive(Default, Clone)]

@@ -171,19 +171,28 @@ extern crate alloc;
 mod public_key;
 mod secret_key;
 
-pub use crate::{public_key::PublicKey, secret_key::SecretKey};
+pub use crate::public_key::PublicKey;
+pub use crate::secret_key::SecretKey;
 pub use aead;
 pub use crypto_secretbox::Nonce;
 
-use aead::{
-    consts::{U0, U16, U24, U32, U8},
-    generic_array::GenericArray,
-    AeadCore, AeadInPlace, Buffer, Error, KeyInit,
-};
-use crypto_secretbox::{
-    cipher::{IvSizeUser, KeyIvInit, KeySizeUser, StreamCipher},
-    Kdf, SecretBox,
-};
+use aead::AeadCore;
+use aead::AeadInPlace;
+use aead::Buffer;
+use aead::Error;
+use aead::KeyInit;
+use aead::consts::U0;
+use aead::consts::U8;
+use aead::consts::U16;
+use aead::consts::U24;
+use aead::consts::U32;
+use aead::generic_array::GenericArray;
+use crypto_secretbox::Kdf;
+use crypto_secretbox::SecretBox;
+use crypto_secretbox::cipher::IvSizeUser;
+use crypto_secretbox::cipher::KeyIvInit;
+use crypto_secretbox::cipher::KeySizeUser;
+use crypto_secretbox::cipher::StreamCipher;
 use zeroize::Zeroizing;
 
 #[cfg(feature = "chacha20")]
@@ -309,7 +318,8 @@ where
 
 #[cfg(feature = "seal")]
 fn get_seal_nonce(ephemeral_pk: &PublicKey, recipient_pk: &PublicKey) -> Nonce {
-    use blake2::{Blake2b, Digest};
+    use blake2::Blake2b;
+    use blake2::Digest;
     let mut hasher = Blake2b::<U24>::new();
     hasher.update(ephemeral_pk.as_bytes());
     hasher.update(recipient_pk.as_bytes());

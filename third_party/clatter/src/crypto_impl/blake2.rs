@@ -1,7 +1,9 @@
 use blake2::Digest;
 
-use crate::bytearray::{ByteArray, SensitiveByteArray};
-use crate::traits::{CryptoComponent, Hash};
+use crate::bytearray::ByteArray;
+use crate::bytearray::SensitiveByteArray;
+use crate::traits::CryptoComponent;
+use crate::traits::Hash;
 
 /// BLAKE2b hash implementation
 #[derive(Default, Clone)]

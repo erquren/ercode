@@ -2,18 +2,31 @@
 
 use core::fmt::Write;
 
-use arrayvec::{ArrayString, ArrayVec};
+use arrayvec::ArrayString;
+use arrayvec::ArrayVec;
 
 use super::HandshakeInternals;
+use crate::KeyPair;
 use crate::bytearray::ByteArray;
 use crate::cipherstate::CipherStates;
-use crate::constants::{MAX_PSKS, PSK_LEN};
-use crate::error::{CipherResult, HandshakeError, HandshakeResult, PatternError};
-use crate::handshakepattern::{HandshakePattern, HandshakeType, Token};
+use crate::constants::MAX_PSKS;
+use crate::constants::PSK_LEN;
+use crate::error::CipherResult;
+use crate::error::HandshakeError;
+use crate::error::HandshakeResult;
+use crate::error::PatternError;
+use crate::handshakepattern::HandshakePattern;
+use crate::handshakepattern::HandshakeType;
+use crate::handshakepattern::Token;
 use crate::handshakestate::HandshakeStatus;
 use crate::symmetricstate::SymmetricState;
-use crate::traits::{Cipher, Dh, Handshaker, HandshakerInternal, Hash, Kem, Rng};
-use crate::KeyPair;
+use crate::traits::Cipher;
+use crate::traits::Dh;
+use crate::traits::Handshaker;
+use crate::traits::HandshakerInternal;
+use crate::traits::Hash;
+use crate::traits::Kem;
+use crate::traits::Rng;
 
 /// Parameters for initializing a [`HybridHandshake`]
 pub struct HybridHandshakeParams<'a, DH, EKEM, SKEM>
@@ -884,8 +897,10 @@ mod tests {
     use crate::crypto::dh::X25519;
     use crate::crypto::hash::Sha256;
     use crate::crypto::kem::rust_crypto_ml_kem;
-    use crate::error::{HandshakeError, PatternError};
-    use crate::handshakepattern::{HandshakePattern, Token};
+    use crate::error::HandshakeError;
+    use crate::error::PatternError;
+    use crate::handshakepattern::HandshakePattern;
+    use crate::handshakepattern::Token;
     use crate::traits::Handshaker;
 
     type TestKem = rust_crypto_ml_kem::MlKem1024;

@@ -3,10 +3,11 @@ use clatter::crypto::dh::X25519;
 use clatter::crypto::hash::Sha512;
 use clatter::crypto::kem::pqclean_ml_kem::MlKem1024;
 // We can mix and match KEMs from different vendors
+use clatter::HybridHandshake;
+use clatter::HybridHandshakeParams;
 use clatter::crypto::kem::rust_crypto_ml_kem::MlKem512;
 use clatter::handshakepattern::noise_hybrid_nn;
 use clatter::traits::Handshaker;
-use clatter::{HybridHandshake, HybridHandshakeParams};
 
 const PROLOGUE_BYTES: &[u8] = b"shared prologue bytes";
 

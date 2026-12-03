@@ -1,16 +1,23 @@
 //! ML-KEM implementation by RustCrypto: https://github.com/RustCrypto/KEMs
 
 use core::convert::Infallible;
+use ml_kem::Decapsulate;
+use ml_kem::DecapsulationKey;
+use ml_kem::Encapsulate;
+use ml_kem::EncapsulationKey;
 #[allow(deprecated)]
 use ml_kem::ExpandedKeyEncoding;
-use ml_kem::{Decapsulate, DecapsulationKey, Encapsulate, EncapsulationKey, KeyExport};
+use ml_kem::KeyExport;
 use ml_kem::kem::Kem as _;
 use zeroize::Zeroize;
 
-use crate::bytearray::{ByteArray, SensitiveByteArray};
-use crate::error::KemError;
-use crate::traits::{CryptoComponent, Kem, Rng};
 use crate::KeyPair;
+use crate::bytearray::ByteArray;
+use crate::bytearray::SensitiveByteArray;
+use crate::error::KemError;
+use crate::traits::CryptoComponent;
+use crate::traits::Kem;
+use crate::traits::Rng;
 
 // Preserve Clatter's original caller-supplied CSPRNG across the rand_core API change.
 struct RngAdapter<'a, R>(&'a mut R);
@@ -101,10 +108,9 @@ macro_rules! impl_ml_kem {
                 pk: &[u8],
                 rng: &mut R,
             ) -> crate::error::KemResult<(Self::Ct, Self::Ss)> {
-                let ek = EncapsulationKey::<$params>::new(
-                    pk.try_into().map_err(|_| KemError::Input)?,
-                )
-                .map_err(|_| KemError::Input)?;
+                let ek =
+                    EncapsulationKey::<$params>::new(pk.try_into().map_err(|_| KemError::Input)?)
+                        .map_err(|_| KemError::Input)?;
                 let (ct, mut ss) = ek.encapsulate_with_rng(&mut RngAdapter(rng));
                 let res = (
                     ByteArray::from_slice(ct.as_slice()),

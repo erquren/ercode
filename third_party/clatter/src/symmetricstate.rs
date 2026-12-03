@@ -3,12 +3,16 @@
 //! [`SymmetricState`] is used during the handshake process to establish a cryptographic
 //! state for deriving transport keys once the handshake is completed.
 
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::Zeroize;
+use zeroize::ZeroizeOnDrop;
 
 use crate::bytearray::ByteArray;
-use crate::cipherstate::{CipherState, CipherStates};
-use crate::error::{CipherError, CipherResult};
-use crate::traits::{Cipher, Hash};
+use crate::cipherstate::CipherState;
+use crate::cipherstate::CipherStates;
+use crate::error::CipherError;
+use crate::error::CipherResult;
+use crate::traits::Cipher;
+use crate::traits::Hash;
 
 /// Symmetric state used during handshakes to establish session hash and chaining key
 #[derive(ZeroizeOnDrop, Zeroize, Clone)]
@@ -172,9 +176,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::SymmetricState;
-    use crate::crypto::cipher::{AesGcm, ChaChaPoly};
-    use crate::crypto::hash::{Blake2b, Blake2s, Sha256, Sha512};
-    use crate::traits::{Cipher, Hash};
+    use crate::crypto::cipher::AesGcm;
+    use crate::crypto::cipher::ChaChaPoly;
+    use crate::crypto::hash::Blake2b;
+    use crate::crypto::hash::Blake2s;
+    use crate::crypto::hash::Sha256;
+    use crate::crypto::hash::Sha512;
+    use crate::traits::Cipher;
+    use crate::traits::Hash;
 
     impl<C: Cipher, H: Hash> PartialEq for SymmetricState<C, H> {
         fn eq(&self, other: &Self) -> bool {
@@ -249,9 +258,10 @@ mod tests {
         assert!(msg != &buf1[..msg.len()]);
 
         // Decrypt should fail
-        assert!(s2
-            .decrypt_and_hash(&buf1[..msg.len() + C::tag_len()], &mut buf2[..msg.len()])
-            .is_err());
+        assert!(
+            s2.decrypt_and_hash(&buf1[..msg.len() + C::tag_len()], &mut buf2[..msg.len()])
+                .is_err()
+        );
 
         // Verify that we panic if no key material is available
         cant_split_without_key::<C, H>();

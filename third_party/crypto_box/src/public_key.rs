@@ -1,16 +1,30 @@
-use crate::{SecretKey, KEY_SIZE};
-use core::{array::TryFromSliceError, cmp::Ordering};
+use crate::KEY_SIZE;
+use crate::SecretKey;
+use core::array::TryFromSliceError;
+use core::cmp::Ordering;
 use curve25519_dalek::MontgomeryPoint;
 
 #[cfg(feature = "seal")]
-use {
-    crate::{get_seal_nonce, SalsaBox, TAG_SIZE},
-    aead::{rand_core::CryptoRngCore, Aead},
-    alloc::vec::Vec,
-};
+use crate::SalsaBox;
+#[cfg(feature = "seal")]
+use crate::TAG_SIZE;
+#[cfg(feature = "seal")]
+use crate::get_seal_nonce;
+#[cfg(feature = "seal")]
+use aead::Aead;
+#[cfg(feature = "seal")]
+use aead::rand_core::CryptoRngCore;
+#[cfg(feature = "seal")]
+use alloc::vec::Vec;
 
 #[cfg(feature = "serde")]
-use serdect::serde::{de, ser, Deserialize, Serialize};
+use serdect::serde::Deserialize;
+#[cfg(feature = "serde")]
+use serdect::serde::Serialize;
+#[cfg(feature = "serde")]
+use serdect::serde::de;
+#[cfg(feature = "serde")]
+use serdect::serde::ser;
 
 /// A `crypto_box` public key.
 ///

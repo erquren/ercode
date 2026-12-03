@@ -1,10 +1,13 @@
+use clatter::DualLayerHandshake;
+use clatter::NqHandshake;
+use clatter::PqHandshake;
 use clatter::crypto::cipher::ChaChaPoly;
 use clatter::crypto::dh::X25519;
 use clatter::crypto::hash::Sha512;
 use clatter::crypto::kem::rust_crypto_ml_kem::MlKem512;
-use clatter::handshakepattern::{noise_nn, noise_pqnn};
+use clatter::handshakepattern::noise_nn;
+use clatter::handshakepattern::noise_pqnn;
 use clatter::traits::Handshaker;
-use clatter::{DualLayerHandshake, NqHandshake, PqHandshake};
 
 fn main() {
     let alice_nq = NqHandshake::<X25519, ChaChaPoly, Sha512>::new(

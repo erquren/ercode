@@ -175,18 +175,21 @@ pub mod traits;
 pub mod transportstate;
 
 pub use handshakestate::dual_layer::DualLayerHandshake;
-pub use handshakestate::hybrid::{HybridHandshakeCore, HybridHandshakeParams};
+#[cfg(feature = "getrandom")]
+pub use handshakestate::hybrid::HybridHandshake;
+pub use handshakestate::hybrid::HybridHandshakeCore;
+pub use handshakestate::hybrid::HybridHandshakeParams;
 pub use handshakestate::hybrid_dual_layer::HybridDualLayerHandshake;
+#[cfg(feature = "getrandom")]
+pub use handshakestate::nq::NqHandshake;
 pub use handshakestate::nq::NqHandshakeCore;
+#[cfg(feature = "getrandom")]
+pub use handshakestate::pq::PqHandshake;
 pub use handshakestate::pq::PqHandshakeCore;
 pub use rand_core;
 pub use traits::Handshaker;
-use zeroize::{Zeroize, ZeroizeOnDrop};
-#[cfg(feature = "getrandom")]
-pub use {
-    handshakestate::hybrid::HybridHandshake, handshakestate::nq::NqHandshake,
-    handshakestate::pq::PqHandshake,
-};
+use zeroize::Zeroize;
+use zeroize::ZeroizeOnDrop;
 
 /// Concrete crypto implementations
 pub mod crypto {
@@ -222,10 +225,16 @@ pub mod crypto {
     pub mod hash {
         #[cfg_attr(docsrs, doc(cfg(feature = "use-blake2")))]
         #[cfg(feature = "use-blake2")]
-        pub use crate::crypto_impl::blake2::{Blake2b, Blake2s};
+        pub use crate::crypto_impl::blake2::Blake2b;
+        #[cfg_attr(docsrs, doc(cfg(feature = "use-blake2")))]
+        #[cfg(feature = "use-blake2")]
+        pub use crate::crypto_impl::blake2::Blake2s;
         #[cfg_attr(docsrs, doc(cfg(feature = "use-sha")))]
         #[cfg(feature = "use-sha")]
-        pub use crate::crypto_impl::sha::{Sha256, Sha512};
+        pub use crate::crypto_impl::sha::Sha256;
+        #[cfg_attr(docsrs, doc(cfg(feature = "use-sha")))]
+        #[cfg(feature = "use-sha")]
+        pub use crate::crypto_impl::sha::Sha512;
     }
 
     /// Supported default random number generator(s)

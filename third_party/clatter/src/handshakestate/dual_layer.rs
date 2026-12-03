@@ -1,7 +1,11 @@
 use crate::cipherstate::CipherStates;
-use crate::error::{CipherResult, HandshakeResult};
+use crate::error::CipherResult;
+use crate::error::HandshakeResult;
 use crate::symmetricstate::SymmetricState;
-use crate::traits::{Cipher, Handshaker, HandshakerInternal, Hash};
+use crate::traits::Cipher;
+use crate::traits::Handshaker;
+use crate::traits::HandshakerInternal;
+use crate::traits::Hash;
 use crate::transportstate::TransportState;
 
 /// Dual layer handshake

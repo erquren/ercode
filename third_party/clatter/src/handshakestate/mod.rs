@@ -1,14 +1,21 @@
 use arrayvec::ArrayVec;
 use zeroize::Zeroize;
 
+use crate::KeyPair;
 use crate::bytearray::ByteArray;
 use crate::cipherstate::CipherStates;
-use crate::constants::{MAX_PSKS, PSK_LEN};
-use crate::error::{CipherResult, HandshakeError, HandshakeResult, PatternError};
-use crate::handshakepattern::{HandshakePattern, Token};
+use crate::constants::MAX_PSKS;
+use crate::constants::PSK_LEN;
+use crate::error::CipherResult;
+use crate::error::HandshakeError;
+use crate::error::HandshakeResult;
+use crate::error::PatternError;
+use crate::handshakepattern::HandshakePattern;
+use crate::handshakepattern::Token;
 use crate::symmetricstate::SymmetricState;
-use crate::traits::{Cipher, Hash, Rng};
-use crate::KeyPair;
+use crate::traits::Cipher;
+use crate::traits::Hash;
+use crate::traits::Rng;
 
 pub mod dual_layer;
 pub mod hybrid;

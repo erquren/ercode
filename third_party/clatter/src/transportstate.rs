@@ -9,9 +9,14 @@
 
 use crate::cipherstate::CipherStates;
 use crate::constants::MAX_MESSAGE_LEN;
-use crate::error::{HandshakeError, HandshakeResult, TransportError, TransportResult};
+use crate::error::HandshakeError;
+use crate::error::HandshakeResult;
+use crate::error::TransportError;
+use crate::error::TransportResult;
 use crate::handshakepattern::HandshakePattern;
-use crate::traits::{Cipher, Handshaker, Hash};
+use crate::traits::Cipher;
+use crate::traits::Handshaker;
+use crate::traits::Hash;
 
 /// Transport state used after a successful handshake
 ///
@@ -357,10 +362,12 @@ mod tests {
     use super::TransportState;
     use crate::crypto::cipher::ChaChaPoly;
     use crate::crypto::hash::Sha256;
-    use crate::error::{HandshakeError, TransportError};
+    use crate::error::HandshakeError;
+    use crate::error::TransportError;
     use crate::handshakepattern::noise_nn;
     use crate::handshakestate::nq::NqHandshakeCore;
-    use crate::traits::{Dh, Handshaker};
+    use crate::traits::Dh;
+    use crate::traits::Handshaker;
 
     fn create_transport_states() -> (
         TransportState<ChaChaPoly, Sha256>,

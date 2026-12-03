@@ -1,10 +1,13 @@
 use core::ops::Deref;
 
-use aes_gcm::{AeadInPlace, KeyInit};
+use aes_gcm::AeadInPlace;
+use aes_gcm::KeyInit;
 
 use crate::bytearray::SensitiveByteArray;
-use crate::error::{CipherError, CipherResult};
-use crate::traits::{Cipher, CryptoComponent};
+use crate::error::CipherError;
+use crate::error::CipherResult;
+use crate::traits::Cipher;
+use crate::traits::CryptoComponent;
 
 /// AES-GCM cipher implementation
 #[derive(Clone)]
@@ -43,9 +46,11 @@ impl Cipher for AesGcm {
         in_out: &mut [u8],
         plaintext_len: usize,
     ) -> CipherResult<usize> {
-        assert!(plaintext_len
-            .checked_add(Self::tag_len())
-            .is_some_and(|len| len <= in_out.len()));
+        assert!(
+            plaintext_len
+                .checked_add(Self::tag_len())
+                .is_some_and(|len| len <= in_out.len())
+        );
 
         let mut full_nonce = [0u8; 12];
         full_nonce[4..].copy_from_slice(&nonce.to_be_bytes());

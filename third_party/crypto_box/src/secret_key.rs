@@ -1,12 +1,11 @@
-use crate::{PublicKey, KEY_SIZE};
-use core::{
-    array::TryFromSliceError,
-    fmt::{self, Debug},
-};
-use curve25519_dalek::{
-    scalar::{clamp_integer, Scalar},
-    MontgomeryPoint,
-};
+use crate::KEY_SIZE;
+use crate::PublicKey;
+use core::array::TryFromSliceError;
+use core::fmt::Debug;
+use core::fmt::{self};
+use curve25519_dalek::MontgomeryPoint;
+use curve25519_dalek::scalar::Scalar;
+use curve25519_dalek::scalar::clamp_integer;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroize;
 
@@ -14,14 +13,22 @@ use zeroize::Zeroize;
 use aead::rand_core::CryptoRngCore;
 
 #[cfg(feature = "seal")]
-use {
-    crate::{get_seal_nonce, SalsaBox},
-    aead::Aead,
-    alloc::vec::Vec,
-};
+use crate::SalsaBox;
+#[cfg(feature = "seal")]
+use crate::get_seal_nonce;
+#[cfg(feature = "seal")]
+use aead::Aead;
+#[cfg(feature = "seal")]
+use alloc::vec::Vec;
 
 #[cfg(feature = "serde")]
-use serdect::serde::{de, ser, Deserialize, Serialize};
+use serdect::serde::Deserialize;
+#[cfg(feature = "serde")]
+use serdect::serde::Serialize;
+#[cfg(feature = "serde")]
+use serdect::serde::de;
+#[cfg(feature = "serde")]
+use serdect::serde::ser;
 
 /// A `crypto_box` secret key.
 #[derive(Clone)]
