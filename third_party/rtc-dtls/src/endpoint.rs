@@ -282,12 +282,12 @@ impl Endpoint {
     }
 
     /// When `remote`'s association next needs [`Self::handle_timeout`].
-    pub fn poll_timeout(&self, remote: SocketAddr, eto: &mut Instant) -> Result<()> {
+    pub fn poll_timeout(&self, remote: SocketAddr, deadline: &mut Instant) -> Result<()> {
         if let Some(conn) = self.connections.get(&remote) {
             if let Some(current_retransmit_timer) = &conn.current_retransmit_timer
-                && *current_retransmit_timer < *eto
+                && *current_retransmit_timer < *deadline
             {
-                *eto = *current_retransmit_timer;
+                *deadline = *current_retransmit_timer;
             }
             Ok(())
         } else {

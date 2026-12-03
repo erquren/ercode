@@ -679,7 +679,7 @@ fn initalize_cipher_suite(
     }
 
     if cfg.local_psk_callback.is_none() {
-        // Verify that the pair of hash algorithm and signiture is listed.
+        // Verify that the pair of hash algorithm and signature is listed.
         let mut valid_signature_scheme = false;
         for ss in &cfg.local_signature_schemes {
             if ss.hash == h.algorithm.hash && ss.signature == h.algorithm.signature {
