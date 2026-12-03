@@ -1,4 +1,4 @@
-name: ErCode 0.173.0 Linux focused regression
+name: ErCode 0.173.0 Linux focused regression detail
 on:
   push:
     branches: [ci/ercode-01730-linux-fixtures]
@@ -55,6 +55,24 @@ jobs:
                       seen.add(line)
                       if len(seen) >= limit:
                           break
-          print("Raw test log captured locally by this job.")
+          # Retain exact rendered differences from synthetic snapshots, not raw transcripts.
+          snapshot = None
+          seen = set()
+          metric = re.compile(r'"(app_server_mode|terminal_name|terminal_columns|terminal_rows|multiplexer|daemon_selection_reason|daemon_auto_start|auto_update|auto_update_setting|update_interval_setting|shutdown_grace_setting)":\s*"([a-zA-Z0-9_ -]+)"')
+          for line in text.splitlines():
+              name = re.search(r"\bSnapshot: ([A-Za-z0-9_-]{1,120})\s*$", line)
+              if name:
+                  snapshot = name.group(1)
+              elif "panicked at" in line or line.startswith("failures:"):
+                  snapshot = None
+              elif snapshot and re.match(r"^\s*(?=[│|+\-0-9])(?:[0-9 ]*[│|]\s*[+-]|[0-9 ]*[+-]\s*[0-9 ]*[│|])", line):
+                  line = re.sub(r"(?:https?://|sk-)\S+", "<redacted>", line)
+                  key = (snapshot, line)
+                  if key not in seen and len(seen) < 320:
+                      print(f"snapshot {snapshot}: {line[:220]}")
+                      seen.add(key)
+              elif (tags := metric.findall(line)) and re.match(r"^\s*(?:left\s*:|right\s*:|[+-])", line):
+                  prefix = line.lstrip().split('"', 1)[0][:22]
+                  print("worktree metric comparison: ", prefix, tags)
           PY
           exit "$status"
