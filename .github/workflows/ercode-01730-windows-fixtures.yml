@@ -1,0 +1,49 @@
+name: ErCode 0.173.0 Windows model catalog and ConPTY diagnostic
+on:
+  push:
+    branches: [ci/ercode-01730-windows-fixtures]
+permissions:
+  contents: read
+jobs:
+  windows-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 230
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare Windows audio dependencies
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Verify ConPTY startup, input and interrupt twice without retries
+        id: conpty
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=2 \
+            --test_arg=conpty -- //codex-rs/utils/pty:pty-unit-tests
+      - name: Verify both managed model catalog variants twice without retries
+        if: ${{ !cancelled() && (success() || steps.conpty.outcome == 'failure') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=2 \
+            --test_arg=model_list_follows_changed_provider_without_restart \
+            -- //codex-rs/app-server:app-server-all-test
