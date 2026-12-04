@@ -1,0 +1,43 @@
+name: ErCode 0.173.0 Linux TUI release-version fixtures
+on:
+  push:
+    branches: [ci/ercode-01730-tui-version-fixtures]
+# Only one diagnostic for the isolated branch should consume a runner.
+concurrency:
+  group: ercode-01730-tui-version-fixtures
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux-tui-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 225
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Free standard Linux runner disk space
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - name: Prepare native Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Separate version-only TUI failures from rendering regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-tui-version-fixtures.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all \
+            --flaky_test_attempts=1 \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-unit-tests >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*\.\.\. FAILED|^test status::tests::status_snapshot_shows_stale_limits_message .* ok|^test history_cell::tests::pnpm_update_available_history_cell_snapshot .* ok|test result: FAILED|^Error:|panicked at' "$log" | cut -c 1-650 | tail -n 300 || true
+          exit "$status"
