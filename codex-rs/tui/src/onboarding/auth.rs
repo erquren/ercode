@@ -149,6 +149,8 @@ enum ApiSetupField {
 
 #[derive(Clone)]
 pub(crate) struct ApiKeyInputState {
+    // Existing gateway login stores a credential without changing its provider.
+    selected_gateway: Option<String>,
     base_url: String,
     http_consent: String,
     consented_endpoint: Option<String>,

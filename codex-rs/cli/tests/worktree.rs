@@ -328,7 +328,7 @@ trust_level = "trusted"
     ] {
         env.remove(key);
     }
-    // Keep the managed package local; no installer or updater participates in this test.
+    // Keep daemon installation and updates scoped to the temporary home.
     struct StopDaemon(Command);
     impl Drop for StopDaemon {
         fn drop(&mut self) {
@@ -345,17 +345,39 @@ trust_level = "trusted"
         #[cfg(not(unix))]
         fs::hard_link(&program, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&program, &managed))?;
-        fs::create_dir(home.join("app-server-daemon"))?;
-        fs::write(
-            home.join("app-server-daemon/settings.json"),
-            r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
-        )?;
     }
+    fs::create_dir(home.join("app-server-daemon"))?;
+    fs::write(
+        home.join("app-server-daemon/settings.json"),
+        r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
+    )?;
     let mut daemon_stop = Command::new(&program);
     daemon_stop
+        .env_clear()
         .envs(&env)
         .args(["app-server", "daemon", "stop"]);
     let _daemon = StopDaemon(daemon_stop);
+    #[cfg(windows)]
+    let can_start_daemon = !codex_app_server_daemon::is_elevated()?;
+    #[cfg(not(windows))]
+    let can_start_daemon = true;
+    if backend == "embedded" && can_start_daemon {
+        // The local replace command requires an existing selected package.
+        // Seed it through the real local installer, then stop the server so
+        // the launches below still exercise the embedded backend.
+        for action in ["start", "stop"] {
+            let output = Command::new(&program)
+                .env_clear()
+                .envs(&env)
+                .args(["app-server", "daemon", action])
+                .output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "fixture daemon {action} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
     // Every launch, including rejection cases, exercises the same CLI feature opt-in.
     let worktree_args: Vec<String> = vec![
         "--worktree".into(),
@@ -750,13 +772,21 @@ trust_level = "trusted"
                     ))
                 })
                 .collect::<anyhow::Result<HashMap<_, _>>>()?;
-            let mut expected_tags = HashMap::from([
+            #[cfg(windows)]
+            let selection_reason = if codex_app_server_daemon::is_elevated()? {
+                "elevated_windows"
+            } else {
+                "incompatible_option"
+            };
+            #[cfg(not(windows))]
+            let selection_reason = "incompatible_option";
+            let expected_tags = HashMap::from([
                 ("app_server_mode", "in_process"),
                 ("terminal_name", "unknown"),
                 ("terminal_columns", "120-239"),
                 ("terminal_rows", "40-79"),
                 ("multiplexer", "none"),
-                ("daemon_selection_reason", "incompatible_option"),
+                ("daemon_selection_reason", selection_reason),
                 (
                     "daemon_auto_start",
                     if backend == "daemon" {
@@ -765,22 +795,12 @@ trust_level = "trusted"
                         "disabled"
                     },
                 ),
-                ("auto_update", "enabled"),
-                ("auto_update_setting", "default"),
+                // Both backends use the explicit temporary daemon settings above.
+                ("auto_update", "disabled"),
+                ("auto_update_setting", "configured"),
                 ("update_interval_setting", "default"),
-                ("shutdown_grace_setting", "default"),
+                ("shutdown_grace_setting", "configured"),
             ]);
-            #[cfg(windows)]
-            if codex_app_server_daemon::is_elevated()? {
-                expected_tags.insert("daemon_selection_reason", "elevated_windows");
-            }
-            if backend == "daemon" {
-                expected_tags.extend([
-                    ("auto_update", "disabled"),
-                    ("auto_update_setting", "configured"),
-                    ("shutdown_grace_setting", "configured"),
-                ]);
-            }
             assert_eq!(tags, expected_tags);
             let observations = exported
                 .iter()

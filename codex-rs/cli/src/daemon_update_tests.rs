@@ -6,10 +6,17 @@ use pretty_assertions::assert_eq;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
-fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
+fn official_package_update_is_refused_before_running_the_package_manager() -> anyhow::Result<()> {
     const CHILD: &str = "CODEX_TEST_PACKAGE_UPDATE_CHILD";
     if std::env::var_os(CHILD).is_some() {
-        return run_update_action(UpdateAction::PnpmGlobalLatest, /*cli_executable*/ None);
+        let error =
+            run_update_action(UpdateAction::PnpmGlobalLatest, /*cli_executable*/ None).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("does not run official Codex updates")
+        );
+        return Ok(());
     }
 
     let project = tempfile::tempdir()?;
@@ -21,7 +28,7 @@ fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
     assert_cmd::Command::new(std::env::current_exe()?)
         .args([
             "--exact",
-            "daemon_update_tests::package_update_runs_outside_the_project",
+            "daemon_update_tests::official_package_update_is_refused_before_running_the_package_manager",
         ])
         .current_dir(project.path())
         .env("TMPDIR", project.path())
@@ -30,8 +37,7 @@ fn package_update_runs_outside_the_project() -> anyhow::Result<()> {
         .assert()
         .success();
 
-    let cwd = std::fs::read_to_string(bin.path().join("pnpm.cwd"))?;
-    assert!(!std::path::Path::new(cwd.trim_end()).starts_with(project.path().canonicalize()?));
+    assert!(!bin.path().join("pnpm.cwd").exists());
     Ok(())
 }
 
@@ -45,19 +51,26 @@ fn daemon_handoff_uses_selected_executable_and_propagates_failure() -> anyhow::R
         "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$0.args\"\n",
     )?;
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(/*mode*/ 0o700))?;
-    for (source, expected) in [
-        (
-            DaemonUpdateSource::PublicStable,
-            "app-server\ndaemon\nupdate\n",
-        ),
-        (
-            DaemonUpdateSource::ThisCli,
-            "app-server\ndaemon\nupdate\n--from-cli\n--yes\n",
-        ),
-    ] {
-        run_update_action(UpdateAction::Daemon(source), Some(&executable))?;
-        assert_eq!(std::fs::read_to_string(&receipt)?, expected);
-    }
+    let denied = run_update_action(
+        UpdateAction::Daemon(DaemonUpdateSource::PublicStable),
+        Some(&executable),
+    )
+    .unwrap_err();
+    assert!(
+        denied
+            .to_string()
+            .contains("does not run official Codex updates")
+    );
+    assert!(!receipt.exists());
+
+    run_update_action(
+        UpdateAction::Daemon(DaemonUpdateSource::ThisCli),
+        Some(&executable),
+    )?;
+    assert_eq!(
+        std::fs::read_to_string(&receipt)?,
+        "app-server\ndaemon\nupdate\n--from-cli\n--yes\n",
+    );
     codex_utils_cargo_bin::write_executable(&executable, "#!/bin/sh\nexit 7\n")?;
     let error = run_update_action(
         UpdateAction::Daemon(DaemonUpdateSource::ThisCli),

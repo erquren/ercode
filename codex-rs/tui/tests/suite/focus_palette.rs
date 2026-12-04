@@ -319,6 +319,19 @@ impl PtyCodex {
         )
     }
 
+    pub(super) fn start_for_login(
+        repo_root: &Path,
+        codex_home: TempDir,
+        extra_args: &[&str],
+    ) -> Result<Self> {
+        let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
+            .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
+        Self::start_binary_with_api_key_env(
+            &codex, repo_root, codex_home, extra_args, /*editor*/ None,
+            /*api_key_env*/ None,
+        )
+    }
+
     /// Include the CLI dispatch futures when testing production stack headroom.
     pub(super) fn start_cli(
         repo_root: &Path,
@@ -338,6 +351,24 @@ impl PtyCodex {
         codex_home: TempDir,
         extra_args: &[&str],
         editor: Option<&Path>,
+    ) -> Result<Self> {
+        Self::start_binary_with_api_key_env(
+            codex,
+            repo_root,
+            codex_home,
+            extra_args,
+            editor,
+            /*api_key_env*/ Some("focus-palette-test"),
+        )
+    }
+
+    fn start_binary_with_api_key_env(
+        codex: &Path,
+        repo_root: &Path,
+        codex_home: TempDir,
+        extra_args: &[&str],
+        editor: Option<&Path>,
+        api_key_env: Option<&str>,
     ) -> Result<Self> {
         let mut master_fd = -1;
         let mut slave_fd = -1;
@@ -374,6 +405,11 @@ impl PtyCodex {
         if let Some(editor) = editor {
             command.env("VISUAL", editor);
         }
+        if let Some(api_key) = api_key_env {
+            command.env("OPENAI_API_KEY", api_key);
+        } else {
+            command.env_remove("OPENAI_API_KEY");
+        }
         let child = command
             .args(extra_args)
             .arg("-C")
@@ -388,7 +424,6 @@ impl PtyCodex {
             // Exercise the fixture's login state even on hosts configured with workload identity.
             .env_remove(codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR)
             .env_remove(codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR)
-            .env("OPENAI_API_KEY", "focus-palette-test")
             .env("CODEX_HOME", codex_home.path())
             .stdin(stdin)
             .stdout(stdout)
