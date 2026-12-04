@@ -25,7 +25,7 @@ jobs:
         with:
           target: x86_64-unknown-linux-gnu
           cache-scope: bazel-test
-      - name: Verify daemon library and local-only case without retries
+      - name: Verify daemon library and both real CLI suites without retries
         shell: bash
         run: |
           set -euo pipefail
@@ -38,9 +38,13 @@ jobs:
             --flaky_test_attempts=1 \
             --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
-            -- //codex-rs/app-server-daemon:app-server-daemon-unit-tests >"$log" 2>&1 || status=$?
+            -- //codex-rs/app-server-daemon:app-server-daemon-unit-tests \
+               //codex-rs/cli:cli-app_server_daemon-test \
+               //codex-rs/cli:cli-app_server_daemon_package-test >"$log" 2>&1 || status=$?
           grep -E '^ERROR:|^Executed |test .*daemon|test result:| PASSED in | FAILED in |^Error:|panicked at' "$log" | cut -c 1-700 | tail -n 180 || true
           if [ "$status" -eq 0 ]; then
             grep -F 'local_updates_only_does_not_start_an_updater_for_a_standalone_package ... ok' "$log"
+            grep -F 'managed_starts_keep_one_backend_without_an_updater ... ok' "$log"
+            grep -F 'packaged_daemon_explicit_replacement_migrates_running_legacy ... ok' "$log"
           fi
           exit "$status"
