@@ -32,10 +32,7 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
     // Both paths are in this test's temp home and therefore on the same filesystem.
     // Reuse its prepared (and on Intel macOS, translated) executable. The installer
     // still makes a real independent package copy; only fixture setup shares this inode.
-    std::fs::hard_link(
-        standalone.join("current/bin/codex"),
-        package.join("bin/er"),
-    )?;
+    std::fs::hard_link(standalone.join("current/bin/codex"), package.join("bin/er"))?;
     daemon.codex = package.join("bin/er");
     for helper in [
         "bin/codex-code-mode-host",
