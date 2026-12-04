@@ -1,0 +1,59 @@
+name: ErCode 0.173.0 Linux onboarding input boundary
+on:
+  push:
+    branches: [ci/ercode-01730-onboarding-input]
+# Only one diagnostic for the isolated branch should consume a runner.
+concurrency:
+  group: ercode-01730-onboarding-input
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux-tui-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 225
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Free standard Linux runner disk space
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - name: Prepare native Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Verify gateway selection and local credential storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-gateway-tests.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=4 --test_arg=selected_gateway \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-unit-tests //codex-rs/tui:tui-all-test >"$log" 2>&1 || status=$?
+          grep -E '(^|[[:space:]])((fatal )?error(\[[A-Z][0-9]+\])?:|--> [[:alnum:]_/.-]+\.rs:[0-9]+:[0-9]+)|^ERROR:|^Executed |test .*selected_gateway|test result:| PASSED in | FAILED in |^Error:|panicked at|^assertion failed' "$log" | cut -c 1-700 | tail -n 180 || true
+          if [ "$status" -eq 0 ]; then
+            test "$(grep -Fc 'selected_gateway_login_never_rewrites_provider_and_requires_http_consent ... ok' "$log")" -ge 4
+            test "$(grep -Fc 'selected_gateway_authenticates_before_its_first_chat ... ok' "$log")" -ge 4
+          fi
+          exit "$status"
+      - name: Verify buffered input cannot confirm directory trust
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --test_arg=buffered_enter_is_discarded_when_trust_step_becomes_active \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-unit-tests 2>&1 | tee "$RUNNER_TEMP/ercode-trust-step.log"
+          grep -F 'buffered_enter_is_discarded_when_trust_step_becomes_active ... ok' "$RUNNER_TEMP/ercode-trust-step.log"
