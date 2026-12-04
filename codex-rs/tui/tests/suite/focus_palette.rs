@@ -314,14 +314,7 @@ impl PtyCodex {
     ) -> Result<Self> {
         let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
             .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
-        Self::start_binary(
-            &codex,
-            repo_root,
-            codex_home,
-            extra_args,
-            /*editor*/ None,
-            /*api_key_env*/ Some("focus-palette-test"),
-        )
+        Self::start_binary(&codex, repo_root, codex_home, extra_args, /*editor*/ None)
     }
 
     pub(super) fn start_for_login(
@@ -331,7 +324,7 @@ impl PtyCodex {
     ) -> Result<Self> {
         let codex = codex_utils_cargo_bin::cargo_bin("codex-tui")
             .or_else(|_| codex_utils_cargo_bin::cargo_bin("codex"))?;
-        Self::start_binary(
+        Self::start_binary_with_api_key_env(
             &codex, repo_root, codex_home, extra_args, /*editor*/ None,
             /*api_key_env*/ None,
         )
@@ -345,17 +338,27 @@ impl PtyCodex {
     ) -> Result<Self> {
         let codex = codex_utils_cargo_bin::cargo_bin("codex")
             .context("build codex-cli and set CARGO_BIN_EXE_codex to its executable")?;
-        Self::start_binary(
-            &codex,
+        Self::start_binary(&codex, repo_root, codex_home, extra_args, /*editor*/ None)
+    }
+
+    fn start_binary(
+        codex: &Path,
+        repo_root: &Path,
+        codex_home: TempDir,
+        extra_args: &[&str],
+        editor: Option<&Path>,
+    ) -> Result<Self> {
+        Self::start_binary_with_api_key_env(
+            codex,
             repo_root,
             codex_home,
             extra_args,
-            /*editor*/ None,
+            editor,
             /*api_key_env*/ Some("focus-palette-test"),
         )
     }
 
-    fn start_binary(
+    fn start_binary_with_api_key_env(
         codex: &Path,
         repo_root: &Path,
         codex_home: TempDir,
