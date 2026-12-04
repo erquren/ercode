@@ -415,7 +415,9 @@ async fn conpty_delivers_input_to_foreground_children() -> anyhow::Result<()> {
             child_command: format!("& '{}' -u -c \"{code}\"", python.replace('\'', "''")),
         });
     }
-    let env: HashMap<String, String> = std::env::vars().collect();
+    let mut env: HashMap<String, String> = std::env::vars().collect();
+    env.retain(|name, _| !name.eq_ignore_ascii_case("PROMPT"));
+    env.insert("PROMPT".to_string(), "conpty-fixture$G$S".to_string());
 
     for shell in shells {
         let spawned = spawn_pty_process(
@@ -430,15 +432,25 @@ async fn conpty_delivers_input_to_foreground_children() -> anyhow::Result<()> {
         .await?;
         let (session, mut output_rx, exit_rx) = combine_spawned_output(spawned);
         let writer = session.writer_sender();
+        // A pseudoconsole process can exist before the interactive line editor
+        // is ready. Wait for the shell prompt before typing the command.
+        let prompt = if shell.name == "cmd" {
+            "conpty-fixture> "
+        } else {
+            "PS "
+        };
+        wait_for_output_contains(&mut output_rx, prompt, /*timeout_ms*/ 10_000)
+            .await
+            .map_err(|err| anyhow::anyhow!("{} prompt did not become ready: {err}", shell.name))?;
         writer
-            .send(format!("{}\n", shell.child_command).into_bytes())
+            .send(format!("{}\r", shell.child_command).into_bytes())
             .await?;
         wait_for_output_contains(&mut output_rx, READY_MARKER, /*timeout_ms*/ 10_000)
             .await
             .map_err(|err| anyhow::anyhow!("{} child did not become ready: {err}", shell.name))?;
 
         writer
-            .send(format!("{expected}X\u{8}\n").into_bytes())
+            .send(format!("{expected}X\u{8}\r").into_bytes())
             .await?;
         let mut output =
             wait_for_output_contains(&mut output_rx, &expected_marker, /*timeout_ms*/ 10_000)
@@ -447,7 +459,7 @@ async fn conpty_delivers_input_to_foreground_children() -> anyhow::Result<()> {
                     anyhow::anyhow!("{} child received incorrect input: {err}", shell.name)
                 })?;
 
-        writer.send(b"exit 0\n".to_vec()).await?;
+        writer.send(b"exit 0\r".to_vec()).await?;
         let (remaining, exit_code) =
             collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
         output.extend_from_slice(&remaining);
@@ -483,6 +495,7 @@ async fn conpty_ctrl_c_interrupts_powershell_foreground_child() -> anyhow::Resul
     .await?;
     let (session, mut output_rx, exit_rx) = combine_spawned_output(spawned);
     let writer = session.writer_sender();
+    wait_for_output_contains(&mut output_rx, "PS ", /*timeout_ms*/ 10_000).await?;
     // CI may pass its ignored Ctrl-C disposition to children. Reset it in the
     // foreground process itself before checking delivery through ConPTY.
     let python = find_python()
@@ -491,12 +504,12 @@ async fn conpty_ctrl_c_interrupts_powershell_foreground_child() -> anyhow::Resul
     let command = format!(
         r#"& '{python}' -u -c "import ctypes,time; assert ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False); print('__CODEX_CHILD_'+'READY__'); time.sleep(60)""#
     );
-    writer.send(format!("{command}\n").into_bytes()).await?;
+    writer.send(format!("{command}\r").into_bytes()).await?;
     wait_for_output_contains(&mut output_rx, READY_MARKER, /*timeout_ms*/ 10_000).await?;
 
     writer.send(vec![0x03]).await?;
     wait_for_output_contains(&mut output_rx, "PS ", /*timeout_ms*/ 10_000).await?;
-    writer.send(b"cmd.exe /D /C ver\n".to_vec()).await?;
+    writer.send(b"cmd.exe /D /C ver\r".to_vec()).await?;
     let mut output = wait_for_output_contains(
         &mut output_rx,
         "Microsoft Windows",
@@ -504,7 +517,7 @@ async fn conpty_ctrl_c_interrupts_powershell_foreground_child() -> anyhow::Resul
     )
     .await?;
 
-    writer.send(b"exit 0\n".to_vec()).await?;
+    writer.send(b"exit 0\r".to_vec()).await?;
     let (remaining, exit_code) =
         collect_output_until_exit(output_rx, exit_rx, /*timeout_ms*/ 10_000).await;
     output.extend_from_slice(&remaining);

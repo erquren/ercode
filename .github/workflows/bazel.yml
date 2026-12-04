@@ -26,7 +26,9 @@ jobs:
     # pushes to main also run the native Windows test job for broader Windows
     # signal without putting PR latency back on the critical path.
     # Forks can compile V8 and the Rust test graph from a cold cache.
-    timeout-minutes: 240
+    # The standard Intel macOS runner was still compiling V8 after four hours.
+    # Allow the same test graph to finish on that slower runner.
+    timeout-minutes: ${{ matrix.target == 'x86_64-apple-darwin' && 350 || 240 }}
     strategy:
       fail-fast: false
       matrix:
