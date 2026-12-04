@@ -130,10 +130,10 @@ jobs:
             --test_verbose_timeout_warnings
             --build_metadata=COMMIT_SHA=${GITHUB_SHA}
           )
-          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && ( "$RUNNER_OS" == Linux || "$RUNNER_OS" == macOS ) ]]; then
             # Keep the hosted full test graph within the runner disk budget.
-            # Preserve all test targets and their assertions; the release and
-            # verify-release-build jobs still use the normal symbol settings.
+            # Preserve all test targets and their assertions. The separate
+            # release packages keep their own symbol settings.
             bazel_test_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
             bazel_test_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
             report_bazel_disk() {
@@ -452,7 +452,7 @@ jobs:
           )
           bazel_wrapper_args=()
           bazel_target_list_args=()
-          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && ( "$RUNNER_OS" == Linux || "$RUNNER_OS" == macOS ) ]]; then
             # Keep the complete lint graph on the standard hosted runner disk.
             bazel_clippy_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
             bazel_clippy_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
@@ -511,7 +511,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: 240
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 300 || 240 }}
     strategy:
       fail-fast: false
       matrix:
