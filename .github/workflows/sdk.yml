@@ -45,7 +45,9 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-24.04
     # A cold fork build still compiles V8 before exercising the SDKs.
-    timeout-minutes: 180
+    # Cold V8 compilation can take nearly three hours on the hosted runner.
+    # Leave time for both TypeScript and Python SDK tests after the build.
+    timeout-minutes: 240
     environment:
       name: bazel
       deployment: false

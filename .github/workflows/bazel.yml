@@ -413,6 +413,14 @@ jobs:
         with:
           persist-credentials: false
 
+      # Preserve build/test toolchains while reclaiming unrelated preinstalled SDKs.
+      - name: Reclaim unused SDK space (hosted Ubuntu)
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+
       - name: Prepare Bazel CI
         id: prepare_bazel
         uses: ./.github/actions/prepare-bazel-ci
@@ -444,6 +452,17 @@ jobs:
           )
           bazel_wrapper_args=()
           bazel_target_list_args=()
+          if [[ "$RUNNER_OS" == Linux && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            # Keep the complete lint graph on the standard hosted runner disk.
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_clippy_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_clippy_disk
+            trap report_clippy_disk EXIT
+          fi
           if [[ "${RUNNER_OS}" == "Windows" ]]; then
             bazel_wrapper_args+=(--windows-cross-compile)
             bazel_target_list_args+=(--windows-cross-compile)
@@ -566,6 +585,19 @@ jobs:
             --build_metadata=TAG_job=verify-release-build
             --build_metadata=TAG_rust_debug_assertions=off
           )
+
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" != Windows ]]; then
+            # This is a compilation check, not an artifact build. Keep
+            # release cfg paths enabled without exhausting the hosted disk.
+            bazel_build_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_build_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_verify_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_verify_disk
+            trap report_verify_disk EXIT
+          fi
 
           bazel_target_lines="$(bash ./scripts/list-bazel-release-targets.sh)"
           bazel_targets=()
