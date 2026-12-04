@@ -39,7 +39,7 @@ jobs:
             --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
             -- //codex-rs/tui:tui-unit-tests //codex-rs/tui:tui-all-test >"$log" 2>&1 || status=$?
-          grep -E 'test .*selected_gateway|test result:| PASSED in | FAILED in |^ERROR:|^error:|^Error:|panicked at|^assertion failed|^Executed ' "$log" | tail -n 100 || true
+          grep -E '(^|[[:space:]])((fatal )?error(\[[A-Z][0-9]+\])?:|--> [[:alnum:]_/.-]+\.rs:[0-9]+:[0-9]+)|^ERROR:|^Executed |test .*selected_gateway|test result:| PASSED in | FAILED in |^Error:|panicked at|^assertion failed' "$log" | cut -c 1-700 | tail -n 180 || true
           if [ "$status" -eq 0 ]; then
             grep -F 'selected_gateway_login_never_rewrites_provider_and_requires_http_consent ... ok' "$log"
             grep -F 'selected_gateway_authenticates_before_its_first_chat ... ok' "$log"
