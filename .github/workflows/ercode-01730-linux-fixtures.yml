@@ -2,6 +2,10 @@ name: ErCode 0.173.0 Linux focused fixture and gateway diagnosis
 on:
   push:
     branches: [ci/ercode-01730-linux-fixtures-next]
+# Only one diagnostic for the isolated branch should consume a runner.
+concurrency:
+  group: ercode-01730-linux-fixtures-next
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
