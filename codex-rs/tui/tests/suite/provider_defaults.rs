@@ -6,7 +6,6 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
 use app_test_support::create_fake_rollout;
-use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_lists_all_providers_and_fork_keeps_provider_filter() -> Result<()> {
@@ -159,9 +158,6 @@ requires_openai_auth = true
     terminal
         .wait_for_screen("API Base URL")
         .with_context(|| terminal.screen_contents())?;
-    // ErCode opens API setup first. Let startup finish draining queued input
-    // before Escape returns to the alternate provider picker.
-    tokio::time::sleep(Duration::from_millis(/*millis*/ 1250)).await;
     terminal.write_input(b"\x1b")?;
     terminal.wait_for_screen("Use a custom provider or gateway")?;
     // Arrow navigation avoids carrying the menu shortcut across two screens.
