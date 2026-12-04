@@ -1,0 +1,66 @@
+name: ErCode 0.173.0 Windows state and reattach stability
+on:
+  push:
+    branches: [ci/ercode-01730-win-state-reattach]
+permissions:
+  contents: read
+jobs:
+  windows-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare Windows audio dependencies
+        id: audio
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Confirm five SQLite readers finish while the writer stays locked
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-reader.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=3 \
+            --test_arg=--exact --test_arg=--nocapture \
+            --test_arg=migrations::tests::writable_pool_reads_do_not_wait_for_an_existing_writer \
+            -- //codex-rs/state:state-unit-tests >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*\.\.\.|test result:| PASSED in | FAILED in |^Error:|panicked at' "$log" | cut -c 1-700 | tail -n 180 || true
+          if [ "$status" -eq 0 ]; then
+            test "$(grep -Fc 'migrations::tests::writable_pool_reads_do_not_wait_for_an_existing_writer ... ok' "$log")" -ge 3
+          fi
+          exit "$status"
+      - name: Confirm loaded worker reattach and cold-resume security and usage
+        if: ${{ !cancelled() && steps.audio.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-reattach.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=3 \
+            --test_arg=--exact --test_arg=--nocapture \
+            --test_arg=suite::v2::multi_agent_v2_developer_instructions::cold_resume_preserves_effective_developer_instructions_for_worker::reapplies_updated_configured_role_settings_and_restores_paginated_usage \
+            -- //codex-rs/app-server:app-server-all-test >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*\.\.\.|test result:| PASSED in | FAILED in |^Error:|panicked at' "$log" | cut -c 1-700 | tail -n 180 || true
+          if [ "$status" -eq 0 ]; then
+            test "$(grep -Fc 'suite::v2::multi_agent_v2_developer_instructions::cold_resume_preserves_effective_developer_instructions_for_worker::reapplies_updated_configured_role_settings_and_restores_paginated_usage ... ok' "$log")" -ge 3
+          fi
+          exit "$status"
