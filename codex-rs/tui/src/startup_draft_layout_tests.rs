@@ -2,6 +2,21 @@
 
 use super::*;
 
+fn has_welcome_mark(buffer: &Buffer) -> bool {
+    buffer
+        .content
+        .chunks(usize::from(buffer.area.width))
+        .filter(|row| {
+            let text = row
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>();
+            text.trim() == "############################"
+        })
+        .count()
+        == 2
+}
+
 #[test]
 fn owned_startup_keeps_the_live_bottom_geometry() {
     let mut pump = crate::startup_draft::tests::quiet_startup_test_pump();
@@ -56,11 +71,7 @@ fn new_startup_decoration_tracks_draft_and_session_action() {
         let layout = OwnedStartupLayout::new(&pump);
         let mut buffer = Buffer::empty(area);
         layout.render(area, &mut buffer);
-        blossom_visible.push(buffer.content.iter().any(|cell| {
-            cell.symbol()
-                .chars()
-                .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-        }));
+        blossom_visible.push(has_welcome_mark(&buffer));
     }
     assert_eq!(
         blossom_visible,
@@ -117,11 +128,7 @@ async fn configured_welcome_opt_out_disables_blossom_and_clicks() -> anyhow::Res
             }
             let mut buffer = Buffer::empty(area);
             OwnedStartupLayout::new(&pump).render(area, &mut buffer);
-            let visible = buffer.content.iter().any(|cell| {
-                cell.symbol()
-                    .chars()
-                    .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-            });
+            let visible = has_welcome_mark(&buffer);
             assert_eq!(
                 visible, enabled,
                 "settings: {settings}, effective: {effective}"

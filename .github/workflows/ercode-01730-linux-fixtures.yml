@@ -1,0 +1,90 @@
+name: ErCode 0.173.0 Linux focused fixture and gateway diagnosis
+on:
+  push:
+    branches: [ci/ercode-01730-linux-fixtures-next]
+permissions:
+  contents: read
+jobs:
+  linux-tui-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 225
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Free standard Linux runner disk space
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - name: Prepare native Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Exercise targeted TUI and CLI tests, retaining focused failure output
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-focused-tests.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=errors --test_verbose_timeout_warnings \
+            --flaky_test_attempts=1 \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-unit-tests //codex-rs/tui:tui-all-test \
+            //codex-rs/cli:cli-app_server-test //codex-rs/cli:cli-worktree-test \
+            //codex-rs/cli:cli-doctor_enterprise_network-test >"$log" 2>&1 || status=$?
+          python3 - "$log" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          text = Path(sys.argv[1]).read_text(errors="replace")
+          text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+          traces = re.compile(r"panicked at|^Error:|assertion.*failed|\.\.\. FAILED|^snapshot:|^-old snapshot|^\+new results", re.I)
+          summaries = re.compile(r"(//codex-rs/.* (PASSED|FAILED|TIMEOUT|NO STATUS|FLAKY)|^ERROR:|^Executed [0-9]|No space left|^fixture telemetry:)")
+          # Print bounded test outcome and error headings rather than whole mocked RPC transcripts.
+          for pattern, limit in ((summaries, 80), (traces, 150)):
+              seen = set()
+              for line in text.splitlines():
+                  if pattern.search(line) and line not in seen:
+                      print(line[:380])
+                      seen.add(line)
+                      if len(seen) >= limit:
+                          break
+          # Retain exact rendered differences from synthetic snapshots, not raw transcripts.
+          snapshot = None
+          seen = set()
+          metric = re.compile(r'"(app_server_mode|terminal_name|terminal_columns|terminal_rows|multiplexer|daemon_selection_reason|daemon_auto_start|auto_update|auto_update_setting|update_interval_setting|shutdown_grace_setting)":\s*"([a-zA-Z0-9_ -]+)"')
+          for line in text.splitlines():
+              name = re.search(r"\bSnapshot: ([A-Za-z0-9_-]{1,120})\s*$", line)
+              if name:
+                  snapshot = name.group(1)
+              elif "panicked at" in line or line.startswith("failures:"):
+                  snapshot = None
+              elif snapshot and re.match(r"^\s*(?=[│|+\-0-9])(?:[0-9 ]*[│|]\s*[+-]|[0-9 ]*[+-]\s*[0-9 ]*[│|])", line):
+                  line = re.sub(r"(?:https?://|sk-)\S+", "<redacted>", line)
+                  key = (snapshot, line)
+                  if key not in seen and len(seen) < 320:
+                      print(f"snapshot {snapshot}: {line[:220]}")
+                      seen.add(key)
+              elif (tags := metric.findall(line)) and re.match(r"^\s*(?:left\s*:|right\s*:|[+-])", line):
+                  prefix = line.lstrip().split('"', 1)[0][:22]
+                  print("worktree metric comparison: ", prefix, tags)
+          gateway_markers = (
+              "First-run API setup for ercode", "API Base URL", "HTTP plaintext warning",
+              "Model ID", "API key · 3/3", "Custom provider configured",
+              "Use a custom provider or gateway", "Office gateway", "Loading gateways",
+              "Saving gateway settings", "gateway handoff verified",
+          )
+          screen_lines = []
+          for match in re.finditer(r'Error: missing "Paste or type your API key"; screen:[^\n]*\n([^\n]*(?:\n[^\n]*){0,36})', text):
+              screen_lines.append(match.group(1))
+          for label in gateway_markers:
+              count = sum(label in excerpt for excerpt in screen_lines)
+              print(f"gateway fixture screen: {label}: {count}/{len(screen_lines)}")
+          PY
+          exit "$status"
