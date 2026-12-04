@@ -1,0 +1,41 @@
+name: ErCode 0.173.0 Windows shard 3 failure details
+on:
+  push:
+    branches: [ci/ercode-01730-win-shard3-detail]
+permissions:
+  contents: read
+jobs:
+  windows-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare Windows audio dependencies
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Record failing cases from the three shard targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-shard3-detail.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=errors --keep_going --flaky_test_attempts=1 \
+            -- //codex-rs/exec-server:exec-server-process-test \
+               //codex-rs/windows-sandbox-rs:windows-sandbox-rs-unit-tests \
+               //codex-rs/tui:tui-unit-tests >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*FAILED|test result:| PASSED in | FAILED in |^Error:|panicked at|^failures:|^---- .* stdout ----|access is denied|[Nn]o space left' "$log" | cut -c 1-600 | tail -n 350 || true
+          exit "$status"
