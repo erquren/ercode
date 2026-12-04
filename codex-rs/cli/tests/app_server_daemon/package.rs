@@ -34,9 +34,9 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
     // still makes a real independent package copy; only fixture setup shares this inode.
     std::fs::hard_link(
         standalone.join("current/bin/codex"),
-        package.join("bin/codex"),
+        package.join("bin/er"),
     )?;
-    daemon.codex = package.join("bin/codex");
+    daemon.codex = package.join("bin/er");
     for helper in [
         "bin/codex-code-mode-host",
         "codex-path/rg",
@@ -58,7 +58,7 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
     std::fs::write(
         package.join("codex-package.json"),
         serde_json::to_vec(&serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"), "target": target, "entrypoint": "bin/codex"
+            "version": env!("CARGO_PKG_VERSION"), "target": target, "entrypoint": "bin/er"
         }))?,
     )?;
     if action == "start" && initial == InitialDaemon::Missing {
@@ -113,6 +113,8 @@ fn packaged_daemon_launch(action: &str, initial: InitialDaemon) -> Result<()> {
     let legacy_updater = match initial {
         InitialDaemon::Missing => {
             assert!(!state.join("app-server-updater.pid").exists());
+            assert!(!state.join("daemon-updater.pid").exists());
+            assert!(!dedicated.join("auto-update-version").exists());
             None
         }
         InitialDaemon::Legacy => Some(daemon.pid("app-server-updater.pid")?),

@@ -21,13 +21,7 @@ jobs:
         with:
           target: x86_64-unknown-linux-gnu
           cache-scope: bazel-test
-      - name: Resolve app-server and exec-server compatibility releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          releases="$(python3 .github/scripts/resolve_exec_server_releases.py)"
-          echo "CODEX_COMPAT_RELEASES=$releases" >> "$GITHUB_ENV"
-      - name: Run the failed service targets without retries
+      - name: Verify launcher and local package install without retries
         shell: bash
         run: |
           set -euo pipefail
@@ -36,15 +30,11 @@ jobs:
           status=0
           ./.github/scripts/run-bazel-ci.sh \
             --print-failed-action-summary --print-failed-test-logs \
-            -- test --test_output=errors --test_verbose_timeout_warnings \
+            -- test --test_output=all --test_verbose_timeout_warnings \
             --flaky_test_attempts=1 \
             --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
-            -- //codex-rs/app-server:app-server-all-test \
-            //codex-rs/app-server:app-server-all-wine-exec-test \
-            //codex-rs/core:core-all-test //codex-rs/core:core-all-wine-exec-test \
-            //codex-rs/cli:er-bin-unit-tests //codex-rs/cli:cli-shared_sandbox_launcher-test \
-            //codex-rs/cli:cli-app_server_daemon-test //codex-rs/cli:cli-daemon_startup-test \
+            -- //codex-rs/cli:cli-shared_sandbox_launcher-test \
             //codex-rs/cli:cli-app_server_daemon_package-test >"$log" 2>&1 || status=$?
           python3 - "$log" <<'PY'
           import re
@@ -53,7 +43,7 @@ jobs:
 
           text = Path(sys.argv[1]).read_text(errors="replace")
           text = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
-          traces = re.compile(r"panicked at|^Error:|assertion.*failed|\.\.\. FAILED|^snapshot:|^-old snapshot|^\+new results", re.I)
+          traces = re.compile(r"panicked at|^Error:|assertion.*failed|^test .* \.\.\. (?:ok|FAILED)|^snapshot:|^-old snapshot|^\+new results", re.I)
           summaries = re.compile(r"(//codex-rs/.* (PASSED|FAILED|TIMEOUT|NO STATUS|FLAKY)|^ERROR:|^Executed [0-9]|No space left)")
           # Print bounded test outcome and error headings rather than whole mocked RPC transcripts.
           for pattern, limit in ((summaries, 80), (traces, 220)):
