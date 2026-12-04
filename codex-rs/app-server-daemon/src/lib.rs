@@ -1599,6 +1599,8 @@ mod tests {
         )
         .expect("latest marker");
         std::fs::create_dir_all(&state).expect("daemon state");
+        // Select the legacy standalone root as if a daemon had previously run.
+        std::fs::write(state.join("app-server.stderr.log"), b"").expect("legacy launch marker");
         let daemon = Daemon {
             log_diagnostics: false,
             automatic_updates_available: false,
