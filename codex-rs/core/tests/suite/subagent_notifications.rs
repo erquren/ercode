@@ -873,16 +873,30 @@ async fn subagent_stop_replaces_stop_and_skips_internal_subagents() -> Result<()
         .build(&server)
         .await?;
 
+    let mut created_threads = test.thread_manager.subscribe_thread_created();
     test.submit_turn(TURN_1_PROMPT).await?;
     let _ = wait_for_requests(&first_child_request).await?;
     let _ = wait_for_requests(&second_child_request).await?;
 
-    let subagent_stop_inputs = wait_for_hook_log(
-        test.codex_home_path(),
-        "subagent_stop_hook_log.jsonl",
-        /*expected_len*/ 2,
+    let start = Instant::now();
+    let child_id = created_threads.try_recv()?;
+    let child = test.thread_manager.get_thread(child_id).await?;
+    eprintln!("subagent_stop_probe: continuation request observed");
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        wait_for_event(child.as_ref(), |event| {
+            matches!(event, EventMsg::TurnComplete(_))
+        }),
     )
-    .await?;
+    .await
+    .map_err(|error| anyhow::anyhow!("worker TurnComplete after continuation: {error}"))?;
+    eprintln!(
+        "subagent_stop_probe: worker completed after {:.3}s",
+        start.elapsed().as_secs_f64()
+    );
+    let subagent_stop_inputs =
+        read_hook_log(test.codex_home_path(), "subagent_stop_hook_log.jsonl")?;
+    eprintln!("subagent_stop_probe: {} records", subagent_stop_inputs.len());
     assert_eq!(subagent_stop_inputs.len(), 2);
     assert_eq!(
         subagent_stop_inputs
