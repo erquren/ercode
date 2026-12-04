@@ -353,6 +353,8 @@ struct Daemon {
     // Feature-aware TUI startup owns a live terminal. Direct lifecycle commands
     // must still report their diagnostics to stderr.
     log_diagnostics: bool,
+    // ErCode accepts reviewed local packages, not automatic upstream downloads.
+    automatic_updates_available: bool,
     socket_path: PathBuf,
     pid_file: PathBuf,
     update_pid_file: PathBuf,
@@ -378,6 +380,7 @@ impl Daemon {
             };
         Ok(Self {
             log_diagnostics: false,
+            automatic_updates_available: false,
             socket_path,
             pid_file: state_dir.join(pid_file),
             update_pid_file: state_dir.join(update_pid_file),
@@ -525,7 +528,7 @@ impl Daemon {
         prepare_install::prepare(self, &settings).await?;
         let mut managed = self.clone();
         managed.managed_codex_bin = self.current_managed_codex_bin()?;
-        if !settings.auto_update_enabled {
+        if !self.automatic_updates_requested(&settings) {
             backend::pid_update_loop_backend(self.backend_paths(&settings))
                 .stop()
                 .await?;
@@ -1022,9 +1025,13 @@ impl Daemon {
         backend.start().await
     }
 
+    fn automatic_updates_requested(&self, settings: &DaemonSettings) -> bool {
+        self.automatic_updates_available && settings.auto_update_enabled
+    }
+
     async fn ensure_managed_updater(&self, settings: &DaemonSettings) -> Result<bool> {
         let updater = backend::pid_update_loop_backend(self.backend_paths(settings));
-        let allowed = if settings.auto_update_enabled {
+        let allowed = if self.automatic_updates_requested(settings) {
             crate::update_policy::allowed(self).await
         } else {
             Ok(false)
@@ -1100,7 +1107,7 @@ impl Daemon {
     }
 
     async fn is_bootstrapped(&self, settings: &DaemonSettings) -> Result<bool> {
-        if !settings.auto_update_enabled
+        if !self.automatic_updates_requested(settings)
             || !crate::update_policy::allowed(self).await.unwrap_or(false)
             || !self.is_stable_standalone_release()?
             || !managed_install::supports_daemon_update_loop(&self.managed_codex_bin).await
@@ -1431,6 +1438,7 @@ mod tests {
         std::fs::create_dir_all(&legacy).expect("legacy selection");
         let daemon = Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: home.path().join("server.sock"),
             pid_file: state.join(super::LEGACY_PID_FILE_NAME),
             update_pid_file: state.join(super::LEGACY_UPDATE_PID_FILE_NAME),
@@ -1465,6 +1473,7 @@ mod tests {
         let state = temp.path().join("missing-home").join("daemon-state");
         let daemon = Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: state.join("server.sock"),
             pid_file: state.join("server.pid"),
             update_pid_file: state.join("updater.pid"),
@@ -1491,6 +1500,7 @@ mod tests {
             .expect("private state directory");
         let daemon = Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: home.path().join("server.sock"),
             pid_file: state.join("server.pid"),
             update_pid_file: state.join("updater.pid"),
@@ -1543,6 +1553,7 @@ mod tests {
         let state = home.path().join("app-server-daemon");
         let daemon = Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: home
                 .path()
                 .join("app-server-control/app-server-control.sock"),
@@ -1566,11 +1577,66 @@ mod tests {
         assert!(bootstrapped.expect("managed local backend"));
     }
 
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn local_updates_only_does_not_start_an_updater_for_a_standalone_package() {
+        let home = TempDir::new().expect("home");
+        let standalone = home.path().join("packages/standalone");
+        let state = home.path().join("app-server-daemon");
+        let managed_codex_bin = standalone.join("current/bin/codex");
+        let release = standalone.join("releases/0.0.0-x86_64-unknown-linux-musl");
+        std::fs::create_dir_all(release.join("bin")).expect("standalone package");
+        codex_utils_cargo_bin::write_executable(&release.join("bin/codex"), "#!/bin/sh\nexit 0\n")
+            .expect("standalone binary");
+        std::os::unix::fs::symlink(
+            "releases/0.0.0-x86_64-unknown-linux-musl",
+            standalone.join("current"),
+        )
+        .expect("standalone selection");
+        std::fs::write(
+            standalone.join("auto-update-version"),
+            "0.0.0-x86_64-unknown-linux-musl",
+        )
+        .expect("latest marker");
+        std::fs::create_dir_all(&state).expect("daemon state");
+        let daemon = Daemon {
+            log_diagnostics: false,
+            automatic_updates_available: false,
+            socket_path: state.join("app-server.sock"),
+            pid_file: state.join("app-server.pid"),
+            update_pid_file: state.join("app-server-updater.pid"),
+            operation_lock_file: state.join("daemon.lock"),
+            settings_file: state.join("settings.json"),
+            managed_codex_bin,
+        };
+        let settings = DaemonSettings {
+            auto_update_enabled: true,
+            ..Default::default()
+        };
+        assert!(
+            daemon
+                .is_stable_standalone_release()
+                .expect("stable package")
+        );
+        assert!(
+            crate::managed_install::supports_daemon_update_loop(&daemon.managed_codex_bin).await
+        );
+        assert!(
+            !daemon
+                .ensure_managed_updater(&settings)
+                .await
+                .expect("local policy never launches an updater")
+        );
+        assert!(!daemon.update_pid_file.exists());
+        assert!(settings.auto_update_enabled);
+    }
+
     #[tokio::test]
     async fn readiness_reports_stderr_promptly_when_daemon_is_gone() {
         let temp_dir = TempDir::new().expect("temp dir");
         let daemon = Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: temp_dir.path().join("app-server-control.sock"),
             pid_file: temp_dir.path().join("app-server.pid"),
             update_pid_file: temp_dir.path().join("app-server-updater.pid"),
