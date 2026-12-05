@@ -37,11 +37,7 @@ jobs:
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
             -- //codex-rs/app-server:app-server-all-test >"$log" 2>&1 || status=$?
           grep -E '^ERROR:|^Executed |^test .*curated_mcp_sync|^test result:|error\[|panicked at' "$log" | cut -c 1-650 | tail -n 100 || true
-          grep -Eo '^Error: curated MCP stage: (initialize fixture|baseline server ready|login response deadline|account notification deadline|post-login server ready|synced server ready)
-            grep -Eq 'test .*existing_thread_loads_api_curated_mcp_after_auth_switch_sync \.\.\. ok' "$log"
-          fi
-          exit "$status"
- "$log" | sort -u || true
+          grep -Eo '^Error: curated MCP stage: (initialize fixture|baseline server ready|login response deadline|account notification deadline|post-login server ready|synced server ready)$' "$log" | sort -u || true
           if [ "$status" -eq 0 ]; then
             grep -Eq 'test .*existing_thread_loads_api_curated_mcp_after_auth_switch_sync \.\.\. ok' "$log"
           fi
