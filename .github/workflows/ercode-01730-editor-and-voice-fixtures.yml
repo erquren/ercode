@@ -1,0 +1,70 @@
+name: ErCode 0.173.0 editor and voice fixture diagnostics
+on:
+  push:
+    branches: [ci/ercode-01730-editor-and-voice-fixtures]
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: aarch64-apple-darwin
+          cache-scope: bazel-test
+      - name: Run the named fixture without retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-editor-fixture.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled --flaky_test_attempts=1 \
+            --test_arg=--exact --test_arg=suite::focus_palette::external_editor::external_editors_keep_the_screen_and_return_the_draft \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/tui:tui-all-test >"$log" 2>&1 || status=$?
+          tr -d '\r' <"$log" | grep -E '^(test [A-Za-z_:]+ \.\.\. (ok|FAILED)|test result:|Error: copy fixture CLI executable: source_regular=(true|false), destination_exists=(true|false), directory_exists=(true|false)|Executed [0-9]+ out of [0-9]+ test)' | sort -u || true
+          if [ "$status" -eq 0 ]; then
+            tr -d '\r' <"$log" | grep -Fx 'test suite::focus_palette::external_editor::external_editors_keep_the_screen_and_return_the_draft ... ok' >/dev/null
+          fi
+          exit "$status"
+  voice:
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Run the named fixture without retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-voice-fixture.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs --windows-cross-compile \
+            -- test --test_output=all --test_sharding_strategy=disabled --flaky_test_attempts=1 \
+            --test_arg=--exact --test_arg=external_cancellation_interrupts_startup \
+            -- //codex-rs/realtime-webrtc:realtime-webrtc-session_actor-test >"$log" 2>&1 || status=$?
+          tr -d '\r' <"$log" | grep -E '^(test [A-Za-z_:]+ \.\.\. (ok|FAILED)|test result:|Error: copy fixture CLI executable: source_regular=(true|false), destination_exists=(true|false), directory_exists=(true|false)|Executed [0-9]+ out of [0-9]+ test)' | sort -u || true
+          if [ "$status" -eq 0 ]; then
+            tr -d '\r' <"$log" | grep -Fx 'test external_cancellation_interrupts_startup ... ok' >/dev/null
+          fi
+          exit "$status"

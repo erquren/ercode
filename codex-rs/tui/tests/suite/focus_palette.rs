@@ -424,6 +424,8 @@ impl PtyCodex {
             // Exercise the fixture's login state even on hosts configured with workload identity.
             .env_remove(codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR)
             .env_remove(codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR)
+            // Keep both aliases bound to the private fixture when the runner sets ERCODE_HOME.
+            .env("ERCODE_HOME", codex_home.path())
             .env("CODEX_HOME", codex_home.path())
             .stdin(stdin)
             .stdout(stdout)

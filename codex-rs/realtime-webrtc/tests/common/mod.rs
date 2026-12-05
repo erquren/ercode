@@ -78,8 +78,15 @@ pub fn package(test: &str) -> Result<Option<PathBuf>> {
     fs::create_dir_all(root.join("codex-resources/voice/bin"))
         .context("create fixture helper directory")?;
     fs::write(root.join("codex-package.json"), "{}").context("write fixture package manifest")?;
-    codex_utils_cargo_bin::copy_executable(&source, &root.join("bin").join(APP))
-        .context("copy fixture CLI executable")?;
+    let fixture_cli = root.join("bin").join(APP);
+    codex_utils_cargo_bin::copy_executable(&source, &fixture_cli).with_context(|| {
+        let source_regular = source.is_file();
+        let destination_exists = fixture_cli.exists();
+        let directory_exists = fixture_cli.parent().is_some_and(std::path::Path::is_dir);
+        format!(
+            "copy fixture CLI executable: source_regular={source_regular}, destination_exists={destination_exists}, directory_exists={directory_exists}"
+        )
+    })?;
     codex_utils_cargo_bin::copy_executable(
         &source,
         &root.join("codex-resources/voice/bin").join(HELPER),
