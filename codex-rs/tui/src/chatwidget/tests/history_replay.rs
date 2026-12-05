@@ -1873,7 +1873,9 @@ async fn stream_recovery_restores_previous_status_header() {
     assert!(chat.status_state.retry_status_header.is_none());
     // A live turn keeps throughput visible, but the retry header must be gone.
     assert_eq!(
-        chat.bottom_pane.status_widget().map(|status| status.header()),
+        chat.bottom_pane
+            .status_widget()
+            .map(|status| status.header()),
         Some("Working")
     );
     assert!(chat.active_cell_is_stream_tail());

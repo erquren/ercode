@@ -1891,9 +1891,8 @@ pub(crate) fn normalize_completion_timestamps(
 
 #[test]
 fn normalize_completion_timestamps_preserves_rate_labels_and_leaves_other_cells_untouched() {
-    let completion = history_cell::FinalMessageSeparator::new(
-        Some(3), /*runtime_metrics*/ None,
-    );
+    let completion =
+        history_cell::FinalMessageSeparator::new(Some(3), /*runtime_metrics*/ None);
     let footer = "  Worked for 3s • in 20t/s • out 4t/s • 2:23 AM";
     assert_eq!(
         normalize_completion_timestamps(&completion, footer),
