@@ -11,8 +11,11 @@ use app_test_support::ChatGptAuthFixture;
 use app_test_support::MockResponsesConfig;
 use app_test_support::TestAppServer;
 use app_test_support::write_chatgpt_auth;
+use codex_app_server_protocol::AccountUpdatedNotification;
+use codex_app_server_protocol::AuthMode;
 use codex_app_server_protocol::ClientRequest;
 use codex_app_server_protocol::LoginAccountResponse;
+use codex_app_server_protocol::LogoutAccountResponse;
 use codex_app_server_protocol::McpServerToolCallParams;
 use codex_app_server_protocol::McpServerToolCallResponse;
 use codex_app_server_protocol::ThreadStartParams;
@@ -197,6 +200,23 @@ async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Resul
         .await
         .context("curated MCP stage: baseline server ready")?;
 
+    // API-key setup saves credentials locally and intentionally does not start a
+    // plugin fetch. Explicit sign-out switches the catalog to local curated sync.
+    // Keep its worker blocked until the next account is active in the same thread.
+    let logout_id = fixture.mcp.send_logout_account_request().await?;
+    let logout: LogoutAccountResponse =
+        timeout(DEFAULT_TIMEOUT, fixture.mcp.read_response(logout_id))
+            .await
+            .context("curated MCP stage: logout response deadline")??;
+    assert_eq!(logout, LogoutAccountResponse {});
+    let logged_out: AccountUpdatedNotification = timeout(
+        DEFAULT_TIMEOUT,
+        fixture.mcp.read_notification("account/updated"),
+    )
+    .await
+    .context("curated MCP stage: logout notification deadline")??;
+    assert_eq!(logged_out.auth_mode, None);
+
     let request_id = fixture
         .mcp
         .send_login_account_api_key_request("sk-test-key")
@@ -205,14 +225,13 @@ async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Resul
         .await
         .context("curated MCP stage: login response deadline")??;
     assert_eq!(response, LoginAccountResponse::ApiKey {});
-    timeout(
+    let logged_in: AccountUpdatedNotification = timeout(
         DEFAULT_TIMEOUT,
-        fixture
-            .mcp
-            .read_stream_until_notification_message("account/updated"),
+        fixture.mcp.read_notification("account/updated"),
     )
     .await
     .context("curated MCP stage: account notification deadline")??;
+    assert_eq!(logged_in.auth_mode, Some(AuthMode::ApiKey));
 
     // The account-change refresh has completed without the API-curated bundle on disk.
     wait_for_mcp_ready(&mut fixture.mcp, REFRESH_PROBE_SERVER_NAME)
