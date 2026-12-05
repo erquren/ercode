@@ -1,0 +1,43 @@
+name: ErCode 0.173.0 curated MCP sync fixture
+on:
+  push:
+    branches: [ci/ercode-01730-curated-sync-lock]
+permissions:
+  contents: read
+jobs:
+  curated-mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 225
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Free standard Linux runner disk space
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - name: Prepare native Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Verify same-thread curated MCP refresh after login changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-curated-sync.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 \
+            --test_arg=existing_thread_loads_api_curated_mcp_after_auth_switch_sync \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/app-server:app-server-all >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*curated_mcp_sync|^test result:|error\[|panicked at' "$log" | cut -c 1-650 | tail -n 100 || true
+          if [ "$status" -eq 0 ]; then
+            grep -Eq 'test .*existing_thread_loads_api_curated_mcp_after_auth_switch_sync \.\.\. ok' "$log"
+          fi
+          exit "$status"
