@@ -1875,7 +1875,7 @@ async fn stream_recovery_restores_previous_status_header() {
     assert_eq!(
         chat.bottom_pane
             .status_widget()
-            .map(|status| status.header()),
+            .map(crate::status_indicator_widget::StatusIndicatorWidget::header),
         Some("Working")
     );
     assert!(chat.active_cell_is_stream_tail());
