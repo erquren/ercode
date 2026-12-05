@@ -1,0 +1,50 @@
+name: ErCode 0.173.0 Windows TUI lint diagnostics
+on:
+  push:
+    branches: [ci/ercode-01730-tui-clippy-compact]
+permissions:
+  contents: read
+jobs:
+  clippy-tui:
+    runs-on: windows-2022
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-clippy
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Lint the exact failing TUI target
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-tui-clippy.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --windows-cross-compile \
+            -- build --config=clippy --skip_incompatible_explicit_targets \
+            -- //codex-rs/tui:tui-unit-tests-bin >"$log" 2>&1 || status=$?
+          python - "$log" <<'PY'
+          import re
+          import sys
+
+          seen = set()
+          for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+              clean = re.sub(r"\x1b\[[0-9;]*m", "", line)
+              for pattern in (
+                    r"\b(?:clippy::[a-z_]+|error\[E\d{4}\])\b",
+                    r"(?:codex-rs[/\\])?tui[/\\](?:src|tests)[/\\][a-zA-Z0-9_./\\-]+\.rs:\d+:\d+",
+                    r"\b(?:No space left on device|Access is denied|Build completed successfully)\b",
+              ):
+                  seen.update(re.findall(pattern, clean))
+          for item in sorted(seen):
+              print(item)
+          PY
+          exit "$status"
