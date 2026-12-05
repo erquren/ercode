@@ -38,6 +38,7 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 struct CuratedMcpSyncFixture {
     mcp: TestAppServer,
     sync_lock: File,
+    codex_home: PathBuf,
     malicious_git_helper_marker: PathBuf,
     mcp_server_handle: JoinHandle<()>,
     _fixture_root: TempDir,
@@ -171,6 +172,7 @@ url = "{mcp_server_url}/mcp""#
         Ok(Self {
             mcp,
             sync_lock,
+            codex_home,
             malicious_git_helper_marker,
             mcp_server_handle,
             _fixture_root: fixture_root,
@@ -221,7 +223,14 @@ async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Resul
     fixture.sync_lock.unlock()?;
     wait_for_mcp_ready(&mut fixture.mcp, TEST_SERVER_NAME)
         .await
-        .context("curated MCP stage: synced server ready")?;
+        .with_context(|| {
+            let market = fixture
+                .codex_home
+                .join(".tmp/plugins/.agents/plugins/api_marketplace.json")
+                .is_file();
+            let snapshot = fixture.codex_home.join(".tmp/plugins.sha").is_file();
+            format!("curated MCP stage: synced server ready (market={market}, snapshot={snapshot})")
+        })?;
     ensure!(
         !fixture.malicious_git_helper_marker.exists(),
         "curated startup synchronization executed repository-local Git configuration"
