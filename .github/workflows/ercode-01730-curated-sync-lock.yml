@@ -35,7 +35,7 @@ jobs:
             --test_arg=existing_thread_loads_api_curated_mcp_after_auth_switch_sync \
             --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
-            -- //codex-rs/app-server:app-server-all >"$log" 2>&1 || status=$?
+            -- //codex-rs/app-server:app-server-all-test >"$log" 2>&1 || status=$?
           grep -E '^ERROR:|^Executed |^test .*curated_mcp_sync|^test result:|error\[|panicked at' "$log" | cut -c 1-650 | tail -n 100 || true
           if [ "$status" -eq 0 ]; then
             grep -Eq 'test .*existing_thread_loads_api_curated_mcp_after_auth_switch_sync \.\.\. ok' "$log"
