@@ -40,4 +40,9 @@ jobs:
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
             -- //codex-rs/tui:tui-unit-tests >"$log" 2>&1 || status=$?
           grep -E '^ERROR:|^Executed |^test .*\.\.\. FAILED|^test status::tests::status_snapshot_shows_stale_limits_message .* ok|^test history_cell::tests::pnpm_update_available_history_cell_snapshot .* ok|test result: FAILED|^Error:|panicked at' "$log" | cut -c 1-650 | tail -n 300 || true
+          # Keep actual values from semantic failures and snapshot diffs visible for review.
+          awk '
+            /Snapshot:|panicked at|Snapshot Summary/ { remaining = 22 }
+            remaining > 0 { print substr($0, 1, 300); remaining-- }
+          ' "$log" | head -n 900 || true
           exit "$status"
