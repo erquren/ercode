@@ -541,6 +541,34 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 .github/scripts/free_bazel_linux_disk.py
 
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
       - name: Prepare Bazel CI
         id: prepare_bazel
         uses: ./.github/actions/prepare-bazel-ci
