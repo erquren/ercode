@@ -59,7 +59,7 @@ Conversation row 19
 ⚠ Heads up, you have less than 5% of your 5h limit left. Run /status for a
   breakdown.
 
-• Working (0s • esc to interrupt)
+• Working (0s · --t/s • esc to interrupt)
 
 • Queued follow-up inputs
   ↳ queued follow-up
@@ -73,7 +73,7 @@ Conversation row 19
   tab to queue message
 
 80 columns, 11 rows, running=true, queued=true
-• Working (0s • esc to interrupt)
+• Working (0s · --t/s • esc to interrupt)
 
 • Queued follow-up inputs
   ↳ queued follow-up
@@ -86,7 +86,7 @@ Conversation row 19
   tab to queue message
 
 80 columns, 6 rows, running=true, queued=false
-• Working (0s • esc to interrupt)
+• Working (0s · --t/s • esc to interrupt)
 
 › draft stays
 
