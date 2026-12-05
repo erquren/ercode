@@ -325,8 +325,13 @@ async fn notification_test_delay_rejects_cancelled_and_rescheduled_timers() -> R
     tokio::time::advance(std::time::Duration::from_secs(/*secs*/ 4)).await;
     assert!(rx.try_recv().is_err());
     tokio::time::advance(std::time::Duration::from_secs(/*secs*/ 1)).await;
-    tokio::task::yield_now().await;
-    let generation = notification_generation(rx.try_recv().expect("scheduled preview"));
+    // Advancing time makes the timer due without guaranteeing that its task ran.
+    let ready_grace = std::time::Duration::from_millis(/*millis*/ 1);
+    let generation = notification_generation(
+        tokio::time::timeout(ready_grace, rx.recv())
+            .await?
+            .expect("scheduled preview"),
+    );
     assert!(rx.try_recv().is_err());
 
     app.send_config_notification_test(&mut tui, generation);
@@ -354,11 +359,12 @@ async fn notification_test_delay_rejects_cancelled_and_rescheduled_timers() -> R
     assert_ne!(cancelled_generation, rescheduled_generation);
     tokio::task::yield_now().await;
     tokio::time::advance(std::time::Duration::from_secs(/*secs*/ 5)).await;
-    tokio::task::yield_now().await;
     let mut timer_generations = Vec::new();
     for _ in 0..2 {
         timer_generations.push(notification_generation(
-            rx.try_recv().expect("preview timer"),
+            tokio::time::timeout(ready_grace, rx.recv())
+                .await?
+                .expect("preview timer"),
         ));
     }
     timer_generations.sort_unstable();
@@ -390,8 +396,11 @@ async fn notification_test_delay_rejects_cancelled_and_rescheduled_timers() -> R
     )
     .await;
     tokio::time::advance(std::time::Duration::from_secs(/*secs*/ 5)).await;
-    tokio::task::yield_now().await;
-    let generation = notification_generation(rx.try_recv().expect("cancelled preview timer"));
+    let generation = notification_generation(
+        tokio::time::timeout(ready_grace, rx.recv())
+            .await?
+            .expect("cancelled preview timer"),
+    );
     app.send_config_notification_test(&mut tui, generation);
     assert!(rx.try_recv().is_err());
     Ok(())
