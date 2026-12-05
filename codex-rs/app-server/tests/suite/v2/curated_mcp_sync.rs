@@ -181,7 +181,9 @@ url = "{mcp_server_url}/mcp""#
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Result<()> {
-    let mut fixture = CuratedMcpSyncFixture::set_up().await?;
+    let mut fixture = CuratedMcpSyncFixture::set_up()
+        .await
+        .context("curated MCP stage: initialize fixture")?;
     let thread_id = fixture
         .mcp
         .start_thread(ThreadStartParams::default())
@@ -189,14 +191,17 @@ async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Resul
         .thread
         .id;
     // Establish the existing thread's MCP runtime while curated Git sync is still blocked.
-    wait_for_mcp_ready(&mut fixture.mcp, REFRESH_PROBE_SERVER_NAME).await?;
+    wait_for_mcp_ready(&mut fixture.mcp, REFRESH_PROBE_SERVER_NAME)
+        .await
+        .context("curated MCP stage: baseline server ready")?;
 
     let request_id = fixture
         .mcp
         .send_login_account_api_key_request("sk-test-key")
         .await?;
-    let response: LoginAccountResponse =
-        timeout(DEFAULT_TIMEOUT, fixture.mcp.read_response(request_id)).await??;
+    let response: LoginAccountResponse = timeout(DEFAULT_TIMEOUT, fixture.mcp.read_response(request_id))
+        .await
+        .context("curated MCP stage: login response deadline")??;
     assert_eq!(response, LoginAccountResponse::ApiKey {});
     timeout(
         DEFAULT_TIMEOUT,
@@ -204,14 +209,19 @@ async fn existing_thread_loads_api_curated_mcp_after_auth_switch_sync() -> Resul
             .mcp
             .read_stream_until_notification_message("account/updated"),
     )
-    .await??;
+    .await
+    .context("curated MCP stage: account notification deadline")??;
 
     // The account-change refresh has completed without the API-curated bundle on disk.
-    wait_for_mcp_ready(&mut fixture.mcp, REFRESH_PROBE_SERVER_NAME).await?;
+    wait_for_mcp_ready(&mut fixture.mcp, REFRESH_PROBE_SERVER_NAME)
+        .await
+        .context("curated MCP stage: post-login server ready")?;
 
     // Let sync materialize the bundle; its completion callback must refresh this same thread.
     fixture.sync_lock.unlock()?;
-    wait_for_mcp_ready(&mut fixture.mcp, TEST_SERVER_NAME).await?;
+    wait_for_mcp_ready(&mut fixture.mcp, TEST_SERVER_NAME)
+        .await
+        .context("curated MCP stage: synced server ready")?;
     ensure!(
         !fixture.malicious_git_helper_marker.exists(),
         "curated startup synchronization executed repository-local Git configuration"
