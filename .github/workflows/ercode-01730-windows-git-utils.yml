@@ -1,0 +1,40 @@
+name: ErCode 0.173.0 Windows git-utils regression
+on:
+  push:
+    branches: [ci/ercode-01730-windows-git-utils]
+permissions:
+  contents: read
+jobs:
+  windows-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare Windows audio dependencies
+        id: audio
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Report failing Git utility unit-test names
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-git-utils.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --flaky_test_attempts=1 \
+            -- //codex-rs/git-utils:git-utils-unit-tests >"$log" 2>&1 || status=$?
+          grep -E '^(test [[:alnum:]_:]+ \.\.\. FAILED|test result:|Executed [0-9]+ out of [0-9]+ test)' "$log" | sort -u || true
+          exit "$status"
