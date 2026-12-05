@@ -1,0 +1,46 @@
+name: ErCode 0.173.0 Windows worktree first-turn and rename
+on:
+  push:
+    branches: [ci/ercode-01730-win-worktree-rename]
+permissions:
+  contents: read
+jobs:
+  windows-fixtures:
+    runs-on: windows-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Confirm source commit
+        shell: bash
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Prepare Windows audio dependencies
+        id: audio
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Verify the interactive worktree lifecycle and name ownership
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/ercode-worktree-rename.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            --windows-cross-compile --remote-download-toplevel \
+            -- test --test_output=all --test_sharding_strategy=disabled \
+            --flaky_test_attempts=1 --runs_per_test=2 \
+            --test_arg=--exact \
+            --test_arg=interactive_worktree_start_and_fork_bind_owner_before_turn \
+            -- //codex-rs/cli:cli-worktree-test >"$log" 2>&1 || status=$?
+          grep -E '^ERROR:|^Executed |^test .*interactive_worktree|test result:| PASSED in | FAILED in |^Error:|panicked at|waiting for the first worktree' "$log" | cut -c 1-700 | tail -n 160 || true
+          if [ "$status" -eq 0 ]; then
+            test "$(grep -Fc 'interactive_worktree_start_and_fork_bind_owner_before_turn ... ok' "$log")" -ge 2
+          fi
+          exit "$status"

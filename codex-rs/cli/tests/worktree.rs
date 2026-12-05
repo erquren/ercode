@@ -580,36 +580,59 @@ trust_level = "trusted"
             continue;
         }
         let renamed = if !fork && let Ok(Ok((_, _, metadata))) = &observed {
-            tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
-                session
-                    .writer_sender()
-                    .send(b"/rename managed-source\r".to_vec())
-                    .await?;
-                let thread_id = codex_protocol::ThreadId::from_string(
-                    metadata["ownerThreadId"].as_str().context("owner id")?,
-                )?;
-                loop {
-                    if codex_rollout::find_thread_name_by_id(&home, &thread_id)
-                        .await?
-                        .as_deref()
-                        == Some("managed-source")
-                    {
-                        return Ok::<_, anyhow::Error>(());
-                    }
-                    tokio::select! {
-                        bytes = stdout.recv() => {
-                            let bytes = bytes.context("TUI exited before rename confirmation")?;
-                            output.push_str(&String::from_utf8_lossy(&bytes));
-                            let replies = queries.feed(&bytes);
-                            if !replies.is_empty() { session.writer_sender().send(replies).await?; }
-                        }
-                        _ = tokio::time::sleep(Duration::from_millis(/*millis*/ 25)) => {}
+            // The request observer runs before the mock sends its response. Wait for the
+            // TUI to observe turn completion before sending the next interactive command.
+            let completed = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), async {
+                while !output.contains("\x1b]7501;state=done:app=codex") {
+                    let bytes = stdout
+                        .recv()
+                        .await
+                        .context("TUI exited before the first turn completed")?;
+                    output.push_str(&String::from_utf8_lossy(&bytes));
+                    let replies = queries.feed(&bytes);
+                    if !replies.is_empty() {
+                        session.writer_sender().send(replies).await?;
                     }
                 }
+                Ok::<_, anyhow::Error>(())
             })
             .await
-            .context("rename timed out")
-            .and_then(std::convert::identity)
+            .context("waiting for the first worktree turn to complete")
+            .and_then(std::convert::identity);
+            if completed.is_ok() {
+                tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
+                    session
+                        .writer_sender()
+                        .send(b"/rename managed-source\r".to_vec())
+                        .await?;
+                    let thread_id = codex_protocol::ThreadId::from_string(
+                        metadata["ownerThreadId"].as_str().context("owner id")?,
+                    )?;
+                    loop {
+                        if codex_rollout::find_thread_name_by_id(&home, &thread_id)
+                            .await?
+                            .as_deref()
+                            == Some("managed-source")
+                        {
+                            return Ok::<_, anyhow::Error>(());
+                        }
+                        tokio::select! {
+                            bytes = stdout.recv() => {
+                                let bytes = bytes.context("TUI exited before rename confirmation")?;
+                                output.push_str(&String::from_utf8_lossy(&bytes));
+                                let replies = queries.feed(&bytes);
+                                if !replies.is_empty() { session.writer_sender().send(replies).await?; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(/*millis*/ 25)) => {}
+                        }
+                    }
+                })
+                .await
+                .context("rename timed out")
+                .and_then(std::convert::identity)
+            } else {
+                completed
+            }
         } else {
             Ok(())
         };
