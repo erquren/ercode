@@ -267,7 +267,7 @@ async fn command_start_before_message_completion_does_not_duplicate_preamble() -
             • I’ll inspect the relevant streaming path first.
             • Ran echo fixture-output
             • Finished.
-              Worked for [duration] • [completion time]
+              Worked for [duration] • in [rate]t/s • out [rate]t/s • [completion time]
             ");
         }
     }

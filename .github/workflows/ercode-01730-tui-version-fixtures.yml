@@ -42,7 +42,8 @@ jobs:
           grep -E '^ERROR:|^Executed |^test .*\.\.\. FAILED|^test status::tests::status_snapshot_shows_stale_limits_message .* ok|^test history_cell::tests::pnpm_update_available_history_cell_snapshot .* ok|test result: FAILED|^Error:|panicked at' "$log" | cut -c 1-650 | tail -n 300 || true
           # Keep actual values from semantic failures and snapshot diffs visible for review.
           awk '
-            /Snapshot:|panicked at|Snapshot Summary/ { remaining = 22 }
-            remaining > 0 { print substr($0, 1, 300); remaining-- }
-          ' "$log" | head -n 900 || true
+            /Snapshot Summary/ { printing = 1 }
+            printing { print substr($0, 1, 600) }
+            /Stopped on the first failure|^failures:/ { printing = 0 }
+          ' "$log" | head -n 2500 || true
           exit "$status"

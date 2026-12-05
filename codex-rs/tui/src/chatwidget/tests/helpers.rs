@@ -1866,7 +1866,7 @@ pub(crate) fn normalize_completion_timestamps(
     }
     static COMPLETION_FOOTER: std::sync::LazyLock<regex_lite::Regex> = std::sync::LazyLock::new(
         || {
-            regex_lite::Regex::new(r"(?m)^(?P<indent>[ \t]*)(?P<duration>Worked for (?:<1s|(?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s) • )?(?:[A-Z][a-z]{2} [0-9]{1,2}(?:, [0-9]{4})? at )?[0-9]{1,2}:[0-9]{2}(?: (?:AM|PM))?(?P<padding>[ \t]*)$")
+            regex_lite::Regex::new(r"(?m)^(?P<indent>[ \t]*)(?P<duration>Worked for (?:<1s|(?:[0-9]+h )?(?:[0-9]+m )?[0-9]+s) • )?(?P<rates>in [0-9]+t/s • out [0-9]+t/s • )?(?:[A-Z][a-z]{2} [0-9]{1,2}(?:, [0-9]{4})? at )?[0-9]{1,2}:[0-9]{2}(?: (?:AM|PM))?(?P<padding>[ \t]*)$")
                 .expect("valid completion footer pattern")
         },
     );
@@ -1879,7 +1879,27 @@ pub(crate) fn normalize_completion_timestamps(
             } else {
                 ""
             };
-            format!("{indent}{duration}[completion time]{padding}")
+            let rates = if captures.name("rates").is_some() {
+                "in [rate]t/s • out [rate]t/s • "
+            } else {
+                ""
+            };
+            format!("{indent}{duration}{rates}[completion time]{padding}")
         })
         .into_owned()
+}
+
+#[test]
+fn normalize_completion_timestamps_preserves_rate_labels_and_leaves_other_cells_untouched() {
+    let completion = history_cell::FinalMessageSeparator::new(
+        Some(3), /*runtime_metrics*/ None,
+    );
+    let footer = "  Worked for 3s • in 20t/s • out 4t/s • 2:23 AM";
+    assert_eq!(
+        normalize_completion_timestamps(&completion, footer),
+        "  Worked for [duration] • in [rate]t/s • out [rate]t/s • [completion time]"
+    );
+
+    let history = history_cell::PlainHistoryCell::new(vec![]);
+    assert_eq!(normalize_completion_timestamps(&history, footer), footer);
 }
