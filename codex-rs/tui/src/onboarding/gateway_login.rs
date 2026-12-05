@@ -67,7 +67,7 @@ pub(crate) async fn authenticate_gateway(
             {
                 widget.start_chatgpt_login();
             }
-            Login::Primary => widget.start_api_key_entry(),
+            Login::Primary => widget.start_selected_gateway_api_key(config)?,
             Login::GatewayOAuth => widget.start_gateway_oauth(config.model_provider_id.clone()),
         }
         if run_onboarding_screen(screen, Some(handle), Some(server), tui)

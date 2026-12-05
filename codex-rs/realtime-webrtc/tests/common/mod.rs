@@ -74,22 +74,30 @@ pub fn package(test: &str) -> Result<Option<PathBuf>> {
     let package =
         Package(std::env::temp_dir().join(format!("voice-actor-{}-{nonce}", std::process::id())));
     let root = &package.0;
-    fs::create_dir_all(root.join("bin"))?;
-    fs::create_dir_all(root.join("codex-resources/voice/bin"))?;
-    fs::write(root.join("codex-package.json"), "{}")?;
-    codex_utils_cargo_bin::copy_executable(&source, &root.join("bin").join(APP))?;
+    fs::create_dir_all(root.join("bin")).context("create fixture CLI directory")?;
+    fs::create_dir_all(root.join("codex-resources/voice/bin"))
+        .context("create fixture helper directory")?;
+    fs::write(root.join("codex-package.json"), "{}").context("write fixture package manifest")?;
+    codex_utils_cargo_bin::copy_executable(&source, &root.join("bin").join(APP))
+        .context("copy fixture CLI executable")?;
     codex_utils_cargo_bin::copy_executable(
         &source,
         &root.join("codex-resources/voice/bin").join(HELPER),
-    )?;
+    )
+    .context("copy fixture helper executable")?;
     let mut child = Command::new(root.join("bin").join(APP))
         .args(["--exact", test, "--nocapture"])
         .current_dir(root)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()?;
+        .spawn()
+        .context("spawn fixture CLI executable")?;
     let deadline = Instant::now() + WAIT * 3;
-    while child.try_wait()?.is_none() {
+    while child
+        .try_wait()
+        .context("poll fixture CLI executable")?
+        .is_none()
+    {
         if Instant::now() >= deadline {
             child.kill()?;
             child.wait()?;
@@ -97,7 +105,9 @@ pub fn package(test: &str) -> Result<Option<PathBuf>> {
         }
         thread::sleep(Duration::from_millis(/*millis*/ 10));
     }
-    let output = child.wait_with_output()?;
+    let output = child
+        .wait_with_output()
+        .context("collect fixture CLI output")?;
     ensure!(
         output.status.success(),
         "packaged test failed: {}\n{}\nfixture: {}",

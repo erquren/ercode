@@ -4,7 +4,7 @@ use predicates::prelude::*;
 use tempfile::TempDir;
 
 fn ercode_command(home: &TempDir) -> Result<assert_cmd::Command> {
-    let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("ercode")?);
+    let mut command = assert_cmd::Command::new(codex_utils_cargo_bin::cargo_bin("er")?);
     command.env("ERCODE_HOME", home.path());
     command.env("CODEX_HOME", home.path());
     Ok(command)
@@ -17,13 +17,13 @@ fn help_and_version_use_ercode() -> Result<()> {
         .arg("--help")
         .assert()
         .success()
-        .stdout(predicate::str::contains("Usage: ercode "))
+        .stdout(predicate::str::contains("Usage: er "))
         .stdout(predicate::str::contains("independent fork of OpenAI Codex"));
     ercode_command(&home)?
         .arg("--version")
         .assert()
         .success()
-        .stdout(predicate::str::starts_with("ercode "));
+        .stdout(predicate::str::starts_with("er "));
     ercode_command(&home)?
         .args(["exec", "--help"])
         .assert()
@@ -35,12 +35,17 @@ fn help_and_version_use_ercode() -> Result<()> {
 #[test]
 fn shell_completions_target_ercode() -> Result<()> {
     let home = TempDir::new()?;
-    for shell in ["bash", "zsh", "fish", "powershell"] {
+    for (shell, command_registration) in [
+        ("bash", "_er()"),
+        ("zsh", "#compdef er"),
+        ("fish", "complete -c er "),
+        ("powershell", "-CommandName 'er'"),
+    ] {
         ercode_command(&home)?
             .args(["completion", shell])
             .assert()
             .success()
-            .stdout(predicate::str::contains("ercode"));
+            .stdout(predicate::str::contains(command_registration));
     }
     Ok(())
 }

@@ -25,7 +25,10 @@ jobs:
     # PRs use the sharded Windows cross-compiled test jobs below. Post-merge
     # pushes to main also run the native Windows test job for broader Windows
     # signal without putting PR latency back on the critical path.
-    timeout-minutes: 120
+    # Forks can compile V8 and the Rust test graph from a cold cache.
+    # The standard Intel macOS runner was still compiling V8 after four hours.
+    # Allow the same test graph to finish on that slower runner.
+    timeout-minutes: ${{ (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') && 350 || 240 }}
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +72,34 @@ jobs:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 .github/scripts/free_bazel_linux_disk.py
 
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
       - name: Prepare Bazel CI
         id: prepare_bazel
         uses: ./.github/actions/prepare-bazel-ci
@@ -99,6 +130,16 @@ jobs:
       - name: bazel test //...
         shell: bash
         run: |
+          if [[ "$RUNNER_OS" == macOS && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            # The PTY regression opens valid descriptors above Darwin OPEN_MAX.
+            # RLIMIT_NOFILE alone does not raise the VM's per-process kernel cap.
+            previous_fd_cap="$(sysctl -n kern.maxfilesperproc)"
+            echo "macOS descriptor cap before tests: $previous_fd_cap"
+            if (( previous_fd_cap < 16384 )); then
+              sudo -n sysctl -w kern.maxfilesperproc=16384
+              trap 'sudo -n sysctl -w "kern.maxfilesperproc=$previous_fd_cap"' EXIT
+            fi
+          fi
           bazel_targets=(
             //...
             # Keep standalone V8 library targets out of the ordinary Bazel CI
@@ -117,6 +158,19 @@ jobs:
             --test_verbose_timeout_warnings
             --build_metadata=COMMIT_SHA=${GITHUB_SHA}
           )
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && ( "$RUNNER_OS" == Linux || "$RUNNER_OS" == macOS ) ]]; then
+            # Keep the hosted full test graph within the runner disk budget.
+            # Preserve all test targets and their assertions. The separate
+            # release packages keep their own symbol settings.
+            bazel_test_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_test_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_bazel_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_bazel_disk
+            trap report_bazel_disk EXIT
+          fi
           ./.github/scripts/run-bazel-ci.sh \
             "${bazel_wrapper_args[@]}" \
             -- \
@@ -152,7 +206,7 @@ jobs:
       contents: read
       id-token: write
     # Build and test Windows shards on separate Windows runners.
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -278,7 +332,7 @@ jobs:
     # 30-minute PR budget. Run this only for post-merge commits to main and give
     # it a larger timeout. Also allow manual runs for native toolchain changes.
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
-    timeout-minutes: 90
+    timeout-minutes: 240
     runs-on: windows-2022
     name: Bazel test on windows-latest for x86_64-pc-windows-msvc (native main)
     environment:
@@ -361,7 +415,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: 90
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -386,6 +440,14 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+
+      # Preserve build/test toolchains while reclaiming unrelated preinstalled SDKs.
+      - name: Reclaim unused SDK space (hosted Ubuntu)
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
 
       - name: Prepare Bazel CI
         id: prepare_bazel
@@ -418,6 +480,17 @@ jobs:
           )
           bazel_wrapper_args=()
           bazel_target_list_args=()
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && ( "$RUNNER_OS" == Linux || "$RUNNER_OS" == macOS ) ]]; then
+            # Keep the complete lint graph on the standard hosted runner disk.
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_clippy_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_clippy_disk
+            trap report_clippy_disk EXIT
+          fi
           if [[ "${RUNNER_OS}" == "Windows" ]]; then
             bazel_wrapper_args+=(--windows-cross-compile)
             bazel_target_list_args+=(--windows-cross-compile)
@@ -466,7 +539,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 300 || 240 }}
     strategy:
       fail-fast: false
       matrix:
@@ -495,6 +568,34 @@ jobs:
         env:
           RUNNER_ENVIRONMENT: ${{ runner.environment }}
         run: python3 .github/scripts/free_bazel_linux_disk.py
+
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
 
       - name: Prepare Bazel CI
         id: prepare_bazel
@@ -540,6 +641,19 @@ jobs:
             --build_metadata=TAG_job=verify-release-build
             --build_metadata=TAG_rust_debug_assertions=off
           )
+
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && "$RUNNER_OS" != Windows ]]; then
+            # This is a compilation check, not an artifact build. Keep
+            # release cfg paths enabled without exhausting the hosted disk.
+            bazel_build_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_build_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_verify_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_verify_disk
+            trap report_verify_disk EXIT
+          fi
 
           bazel_target_lines="$(bash ./scripts/list-bazel-release-targets.sh)"
           bazel_targets=()

@@ -444,7 +444,11 @@ async fn api_setup_suspension_prevents_new_key_from_reaching_old_catalog_endpoin
         CloudConfigBundleLoader::default(),
     );
     let config = Arc::new(config_manager.load_non_project_config().await?);
-    let auth = codex_login::AuthManager::shared_from_config(config.as_ref(), false).await?;
+    let auth = codex_login::AuthManager::shared_from_config(
+        config.as_ref(),
+        /*enable_codex_api_key_env*/ false,
+    )
+    .await?;
     let endpoint = TestModelsEndpoint::new();
     let models: SharedModelsManager = Arc::new(OpenAiModelsManager::new(
         home.path().to_path_buf(),
@@ -453,7 +457,7 @@ async fn api_setup_suspension_prevents_new_key_from_reaching_old_catalog_endpoin
     ));
     let catalog = ModelCatalog::new(
         config_manager,
-        None,
+        /*startup_cwd*/ None,
         Arc::clone(&config),
         test_thread_manager(&config, Some(models), Arc::clone(&auth)),
     );
