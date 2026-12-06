@@ -1,0 +1,38 @@
+name: ErCode 0.173.0 Linux MCP tools-only status
+on:
+  push:
+    branches: [ci/ercode-01730-musl-tools-status]
+permissions:
+  contents: read
+jobs:
+  tools-status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Reclaim unused hosted SDK space
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-musl
+          cache-scope: bazel-test
+      - name: Run exact tools-only MCP status fixture without retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-musl-tools-status.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled --flaky_test_attempts=1 \
+            --test_arg=--exact --test_arg=suite::v2::mcp_server_status::mcp_server_status_list_tools_and_auth_only_skips_slow_inventory_calls \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/app-server:app-server-all-test >"$log" 2>&1 || status=$?
+          tr -d '\r' <"$log" | grep -E '^(test result:|Error: deadline has elapsed$|Executed [0-9]+ out of [0-9]+ test)' | sort -u || true
+          [ "$status" -eq 0 ] || exit "$status"
+          tr -d '\r' <"$log" | grep -E '^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured;' >/dev/null
