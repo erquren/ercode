@@ -1566,6 +1566,7 @@ impl ServerHandler for McpStatusServer {
 #[derive(Clone)]
 struct SlowInventoryServer {
     tool_name: Arc<String>,
+    inventory_calls: Arc<AtomicUsize>,
 }
 
 impl ServerHandler for SlowInventoryServer {
@@ -1604,6 +1605,7 @@ impl ServerHandler for SlowInventoryServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<rmcp::service::RoleServer>,
     ) -> Result<ListResourcesResult, rmcp::ErrorData> {
+        self.inventory_calls.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_secs(2)).await;
         Ok(ListResourcesResult::with_all_items(Vec::new()))
     }
@@ -1613,6 +1615,7 @@ impl ServerHandler for SlowInventoryServer {
         _request: Option<PaginatedRequestParams>,
         _context: RequestContext<rmcp::service::RoleServer>,
     ) -> Result<ListResourceTemplatesResult, rmcp::ErrorData> {
+        self.inventory_calls.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_secs(2)).await;
         Ok(ListResourceTemplatesResult::with_all_items(Vec::new()))
     }
@@ -1621,7 +1624,9 @@ impl ServerHandler for SlowInventoryServer {
 #[tokio::test]
 async fn mcp_server_status_list_tools_and_auth_only_skips_slow_inventory_calls() -> Result<()> {
     let server = create_mock_responses_server_sequence_unchecked(Vec::new()).await;
-    let (mcp_server_url, mcp_server_handle) = start_slow_inventory_mcp_server("lookup").await?;
+    let inventory_calls = Arc::new(AtomicUsize::new(0));
+    let (mcp_server_url, mcp_server_handle) =
+        start_slow_inventory_mcp_server("lookup", Arc::clone(&inventory_calls)).await?;
     let codex_home = TempDir::new()?;
     mock_responses_config(&server.uri())
         .with_extra_config(&format!(
@@ -1646,7 +1651,10 @@ async fn mcp_server_status_list_tools_and_auth_only_skips_slow_inventory_calls()
         })
         .await?;
     let response: ListMcpServerStatusResponse =
-        timeout(Duration::from_millis(500), mcp.read_response(request_id)).await??;
+        timeout(Duration::from_secs(10), mcp.read_response(request_id)).await??;
+
+    // Check the skipped operations directly, independently of CI scheduling delays.
+    assert_eq!(inventory_calls.load(Ordering::SeqCst), 0);
 
     assert_eq!(response.next_cursor, None);
     assert_eq!(response.data.len(), 1);
@@ -1994,7 +2002,10 @@ async fn start_mcp_server(
     Ok((format!("http://{addr}"), handle))
 }
 
-async fn start_slow_inventory_mcp_server(tool_name: &str) -> Result<(String, JoinHandle<()>)> {
+async fn start_slow_inventory_mcp_server(
+    tool_name: &str,
+    inventory_calls: Arc<AtomicUsize>,
+) -> Result<(String, JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let tool_name = Arc::new(tool_name.to_string());
@@ -2002,6 +2013,7 @@ async fn start_slow_inventory_mcp_server(tool_name: &str) -> Result<(String, Joi
         move || {
             Ok(SlowInventoryServer {
                 tool_name: Arc::clone(&tool_name),
+                inventory_calls: Arc::clone(&inventory_calls),
             })
         },
         Arc::new(LocalSessionManager::default()),
