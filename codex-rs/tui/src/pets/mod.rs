@@ -378,7 +378,10 @@ mod tests {
             .unwrap();
         let (payload, _) = payload.split_once('\x1b').unwrap();
         let decoded = general_purpose::STANDARD.decode(payload).unwrap();
-        assert_eq!(decoded.as_slice(), expected_path.to_string_lossy().as_bytes());
+        assert_eq!(
+            decoded.as_slice(),
+            expected_path.to_string_lossy().as_bytes()
+        );
         assert!(output.contains("\x1b8"));
     }
 
