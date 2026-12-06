@@ -750,7 +750,12 @@ trust_level = "trusted"
         .await;
         let elevated_handoff = cfg!(windows)
             && output.contains("start the Windows daemon from a non-elevated terminal");
-        assert_eq!(exit, i32::from(elevated_handoff), "{output}");
+        assert_eq!(
+            exit,
+            i32::from(elevated_handoff),
+            "worktree-exit-result: actual={exit} expected={} fork={fork} explicit_cd={explicit_cd}",
+            i32::from(elevated_handoff),
+        );
         assert!(!output.contains("The checkout was kept"), "{output}");
         let metrics = server
             .received_requests()
