@@ -1,0 +1,9 @@
+name: ErCode 0.173.0 formatting confirmation
+on:
+  push:
+    branches: [ci/ercode-01730-kitty-repo-checks]
+permissions:
+  contents: read
+jobs:
+  repo-checks:
+    uses: ./.github/workflows/repo-checks.yml
