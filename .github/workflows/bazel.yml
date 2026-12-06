@@ -477,7 +477,6 @@ jobs:
           test "$(xcodebuild -version)" = "$xcode_before"
           df -h "$RUNNER_TEMP"
 
-
       - name: Prepare Bazel CI
         id: prepare_bazel
         uses: ./.github/actions/prepare-bazel-ci
