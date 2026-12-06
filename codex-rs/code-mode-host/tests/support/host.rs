@@ -29,12 +29,24 @@ impl HostHarness {
             .stdout
             .take()
             .context("code-mode host stdout was not captured")?;
-        let endpoint = timeout(
+        eprintln!("fixture host startup: spawned");
+        let endpoint_result = timeout(
             Duration::from_secs(/*secs*/ 10),
             BufReader::new(stdout).lines().next_line(),
         )
-        .await
-        .context("timed out waiting for code-mode host endpoint")??
+        .await;
+        if !matches!(&endpoint_result, Ok(Ok(Some(_)))) {
+            let state = match child.try_wait() {
+                Ok(Some(_)) => "exited",
+                Ok(None) => "running",
+                Err(_) => "unknown",
+            };
+            eprintln!("fixture host endpoint: unavailable; child={state}");
+        } else {
+            eprintln!("fixture host endpoint: published");
+        }
+        let endpoint = endpoint_result
+            .context("timed out waiting for code-mode host endpoint")??
         .context("code-mode host exited before publishing its endpoint")?;
         let expected_scheme = if listen_url.starts_with("grpc://") {
             "http"
