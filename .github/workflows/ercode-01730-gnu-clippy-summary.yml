@@ -1,0 +1,173 @@
+name: ErCode 0.173.0 GNU Clippy diagnostics
+on:
+  push:
+    branches: [ci/ercode-01730-gnu-clippy-summary]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    permissions:
+      contents: read
+      id-token: write
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 300 || 240 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Keep Linux lint coverage on x64 and add the arm64 macOS path that
+          # the Bazel test job already exercises. Add Windows gnullvm as well
+          # so PRs get Bazel-native lint signal on the same Windows toolchain
+          # that the Bazel test job uses.
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    name: Bazel clippy on ${{ matrix.os }} for ${{ matrix.target }}
+    environment:
+      name: bazel
+      deployment: false
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      # Preserve build/test toolchains while reclaiming unrelated preinstalled SDKs.
+      - name: Reclaim unused SDK space (hosted Ubuntu)
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
+        shell: bash
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
+      - name: Prepare Bazel CI
+        id: prepare_bazel
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: ${{ matrix.target }}
+          cache-scope: bazel-${{ github.job }}
+
+      - name: Prepare native Windows audio dependencies
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+
+      - name: Resolve app-server/exec-server compatibility releases
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          releases="$(python3 .github/scripts/resolve_exec_server_releases.py)"
+          echo "CODEX_COMPAT_RELEASES=$releases" >> "$GITHUB_ENV"
+
+      - name: bazel build --config=clippy lint targets
+        shell: bash
+        run: |
+          bazel_clippy_args=(
+            --config=clippy
+            --build_metadata=COMMIT_SHA=${GITHUB_SHA}
+            --build_metadata=TAG_job=clippy
+          )
+          bazel_wrapper_args=()
+          bazel_target_list_args=()
+          if [[ "$RUNNER_ENVIRONMENT" == github-hosted && ( "$RUNNER_OS" == Linux || "$RUNNER_OS" == macOS ) ]]; then
+            # Keep the complete lint graph on the standard hosted runner disk.
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0")
+            bazel_clippy_args+=("--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0")
+            report_clippy_disk() {
+              df -h "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+              df -i "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP" || true
+            }
+            report_clippy_disk
+            trap report_clippy_disk EXIT
+          fi
+          if [[ "${RUNNER_OS}" == "Windows" ]]; then
+            bazel_wrapper_args+=(--windows-cross-compile)
+            bazel_target_list_args+=(--windows-cross-compile)
+            bazel_clippy_args+=(--skip_incompatible_explicit_targets)
+          fi
+
+          bazel_target_lines="$(./scripts/list-bazel-clippy-targets.sh "${bazel_target_list_args[@]}")"
+          bazel_targets=()
+          while IFS= read -r target; do
+            bazel_targets+=("${target}")
+          done <<< "${bazel_target_lines}"
+
+          log="$RUNNER_TEMP/ercode-gnu-clippy.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary \
+            "${bazel_wrapper_args[@]}" \
+            -- \
+            build \
+            "${bazel_clippy_args[@]}" \
+            -- \
+            "${bazel_targets[@]}" >"$log" 2>&1 || status=$?
+          python3 - "$log" <<'PY'
+          import re
+          import sys
+
+          seen = set()
+          for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+              for pattern in (
+                  r"\bclippy::[a-z_-]+",
+                  r"\berror\[E\d{4}\]",
+                  r"//codex-rs/[A-Za-z0-9_./-]+:[A-Za-z0-9_-]+(?= failed:)",
+                  r"\b(?:No space left on device|Terminated|Build completed successfully)\b",
+              ):
+                  seen.update(re.findall(pattern, line))
+          for item in sorted(seen):
+              print(item)
+          PY
+          exit "$status"
+
+      - name: Upload Bazel execution logs
+        if: always() && !cancelled()
+        continue-on-error: true
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: bazel-execution-logs-clippy-${{ matrix.target }}
+          path: ${{ runner.temp }}/bazel-execution-logs
+          if-no-files-found: ignore
+
+      # Save the job-scoped Bazel repository cache after cache misses. Keep the
+      # upload non-fatal so cache service issues never fail the job itself.
+      - name: Save bazel repository cache
+        if: always() && !cancelled() && steps.prepare_bazel.outputs.repository-cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ steps.prepare_bazel.outputs.repository-cache-path }}
+          key: ${{ steps.prepare_bazel.outputs.repository-cache-key }}
+
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
