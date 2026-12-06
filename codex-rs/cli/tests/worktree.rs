@@ -740,7 +740,9 @@ trust_level = "trusted"
         }
         let exit = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), spawned.exit_rx)
             .await
-            .context("timed out waiting for the worktree TUI to exit")??;
+            .with_context(|| {
+                format!("worktree-exit-phase: deadline fork={fork} explicit_cd={explicit_cd}")
+            })??;
         // Include shutdown output: ConPTY can retain the channel after process exit.
         let _ = tokio::time::timeout(Duration::from_secs(/*secs*/ 1), async {
             while let Some(bytes) = stdout.recv().await {
