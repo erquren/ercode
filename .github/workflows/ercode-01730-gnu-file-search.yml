@@ -1,0 +1,37 @@
+name: ErCode 0.173.0 GNU file-search tests
+on:
+  push:
+    branches: [ci/ercode-01730-gnu-file-search]
+permissions:
+  contents: read
+jobs:
+  file-search:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Reclaim unused hosted SDK space
+        if: runner.environment == 'github-hosted'
+        shell: bash
+        run: python3 .github/scripts/free_bazel_linux_disk.py
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: bazel-test
+      - name: Run all file-search unit tests without retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          log="$RUNNER_TEMP/ercode-gnu-file-search.log"
+          status=0
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_output=all --test_sharding_strategy=disabled --flaky_test_attempts=1 \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/file-search:file-search-unit-tests >"$log" 2>&1 || status=$?
+          tr -d '\r' <"$log" | grep -E '^(test result:|test tests::(session_emits_updates_when_query_changes|dropping_session_does_not_cancel_siblings_with_shared_cancel_flag) |Executed [0-9]+ out of [0-9]+ test)' | sort -u || true
+          [ "$status" -eq 0 ] || exit "$status"
+          tr -d '\r' <"$log" | grep -E '^test result: ok\. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' >/dev/null
