@@ -33,5 +33,8 @@ jobs:
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
             -- //codex-rs/file-search:file-search-unit-tests >"$log" 2>&1 || status=$?
           tr -d '\r' <"$log" | grep -E '^(test result:|test tests::(session_emits_updates_when_query_changes|dropping_session_does_not_cancel_siblings_with_shared_cancel_flag) |Executed [0-9]+ out of [0-9]+ test)' | sort -u || true
+          if [ "$status" -ne 0 ]; then
+            tr -d '\r' <"$log" | grep -E '(error\[E[0-9]+\]|^error:|^ *--> .*file-search/|^ERROR: .*file-search|No space left on device|Terminated)' | cut -c 1-350 | tail -40 || true
+          fi
           [ "$status" -eq 0 ] || exit "$status"
           tr -d '\r' <"$log" | grep -E '^test result: ok\. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;' >/dev/null
