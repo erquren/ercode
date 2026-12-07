@@ -220,7 +220,7 @@ pub fn create_session(
     });
 
     let matcher_inner = inner.clone();
-    thread::spawn(move || matcher_worker(matcher_inner, work_rx, nucleo));
+    thread::spawn(move || matcher_worker(matcher_inner, work_rx, nucleo, Nucleo::tick));
 
     let walker_inner = inner.clone();
     thread::spawn(move || walker_worker(walker_inner, override_matcher, injector));
@@ -539,6 +539,7 @@ fn matcher_worker(
     inner: Arc<SessionInner>,
     work_rx: Receiver<WorkSignal>,
     mut nucleo: Nucleo<IndexedEntry>,
+    mut tick: impl FnMut(&mut Nucleo<IndexedEntry>, u64) -> nucleo::Status,
 ) -> anyhow::Result<()> {
     const TICK_TIMEOUT_MS: u64 = 10;
     let config = Config::DEFAULT.match_paths();
@@ -594,7 +595,7 @@ fn matcher_worker(
             recv(next_notify) -> _ => {
                 will_notify = false;
                 if ranking.is_none() {
-                    let status = nucleo.tick(TICK_TIMEOUT_MS);
+                    let status = tick(&mut nucleo, TICK_TIMEOUT_MS);
                     if status.changed {
                         ranking = snapshot::Ranking::start(&nucleo, &last_query, walk_complete);
                     }
