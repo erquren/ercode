@@ -610,6 +610,13 @@ async fn daemon_startup(command: &str) -> Result<()> {
             )
         })
         .await;
+        if command == "bedrock" {
+            eprintln!(
+                "fixture onboarding: daemon_pid_file={}; expected_ui={}",
+                pid_file.is_file(),
+                matches!(&result, Ok(Ok(())))
+            );
+        }
         if command == "mismatch-cancel" && matches!(result, Ok(Ok(()))) {
             let status = tokio::time::timeout(Duration::from_secs(/*secs*/ 5), exit).await??;
             ensure!(status != 0, "incompatible daemon launch must fail");
