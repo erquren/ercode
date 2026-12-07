@@ -416,7 +416,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 300 || 240 }}
+    # Cold-cache Apple Silicon lint reached the five-hour cap near completion.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || 240 }}
     strategy:
       fail-fast: false
       matrix:
