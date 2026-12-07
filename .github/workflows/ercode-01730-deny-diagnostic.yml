@@ -1,0 +1,45 @@
+name: Diagnose ErCode 0.173.0 dependency audit
+on:
+  push:
+    branches: [ci/ercode-01730-deny-diagnostic]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: 8826f2946a928467bfab7a15ba903d9dc039d076
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+      - name: Run pinned audit with retained status
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t ercode-cargo-deny "https://github.com/EmbarkStudios/cargo-deny-action.git#82eb9f621fbc699dd0918f3ea06864c14cc84246"
+          set +e
+          docker run --rm --volume "$PWD:/github/workspace" --workdir /github/workspace ercode-cargo-deny \
+            1.99.1 "" "" "" false --log-level warn --manifest-path ./codex-rs/Cargo.toml --all-features check \
+            > "$RUNNER_TEMP/ercode-deny.log" 2>&1
+          status=$?
+          set -e
+          {
+            echo "Pinned cargo-deny exit status: $status"
+            echo
+            grep -Eo '(RUSTSEC-[0-9]{4}-[0-9]+|advisories (ok|FAILED)|bans (ok|FAILED)|licenses (ok|FAILED)|sources (ok|FAILED)|could not download|failed to fetch|failed to load manifest|failed to fetch advisories|failed to sync|timed out|checksum mismatch|no space left on device|network failure)' "$RUNNER_TEMP/ercode-deny.log" | sort -u || true
+          } > "$RUNNER_TEMP/ercode-audit-summary.txt"
+          cat "$RUNNER_TEMP/ercode-audit-summary.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Upload audit status
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-audit-status
+          path: ${{ runner.temp }}/ercode-audit-summary.txt
+          if-no-files-found: ignore
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
