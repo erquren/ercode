@@ -28,7 +28,8 @@ jobs:
     # Forks can compile V8 and the Rust test graph from a cold cache.
     # The standard Intel macOS runner was still compiling V8 after four hours.
     # Allow the same test graph to finish on that slower runner.
-    timeout-minutes: ${{ (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') && 350 || 240 }}
+    # GNU also hit the four-hour limit with the full Bazel graph nearly done.
+    timeout-minutes: ${{ (matrix.target == 'x86_64-apple-darwin' || matrix.target == 'aarch64-apple-darwin') && 350 || matrix.target == 'x86_64-unknown-linux-gnu' && 330 || 240 }}
     strategy:
       fail-fast: false
       matrix:
