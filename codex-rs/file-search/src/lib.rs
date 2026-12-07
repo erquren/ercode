@@ -598,8 +598,15 @@ fn matcher_worker(
                     if status.changed {
                         ranking = snapshot::Ranking::start(&nucleo, &last_query, walk_complete);
                     }
-                    if ranking.is_none() && !status.running && walk_complete {
-                        inner.reporter.on_complete();
+                    if ranking.is_none() {
+                        if status.running {
+                            // The worker may finish before Nucleo re-arms its callback.
+                            // Keep a fallback tick only while work is in flight.
+                            will_notify = true;
+                            next_notify = after(Duration::from_millis(TICK_TIMEOUT_MS));
+                        } else if walk_complete {
+                            inner.reporter.on_complete();
+                        }
                     }
                 }
                 if let Some(active) = &mut ranking {
