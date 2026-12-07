@@ -286,7 +286,7 @@ fn session_streams_updates_before_walk_complete() {
     let session = FileSearchSession {
         inner: inner.clone(),
     };
-    let worker = thread::spawn(move || matcher_worker(inner, work_rx, nucleo));
+    let worker = thread::spawn(move || matcher_worker(inner, work_rx, nucleo, Nucleo::tick));
 
     // Feed a walk result directly so a fast filesystem cannot finish the walk
     // before the matcher has a chance to publish a streaming update.
