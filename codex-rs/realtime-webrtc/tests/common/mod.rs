@@ -56,6 +56,34 @@ impl Drop for Package {
     }
 }
 
+impl Package {
+    fn reserve(nonce: u128) -> Result<Self> {
+        let pid = std::process::id();
+        let temp = std::env::temp_dir();
+        for suffix in 0..64 {
+            let path = temp.join(format!("voice-actor-{pid}-{nonce}-{suffix}"));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error).context("reserve fixture package directory"),
+            }
+        }
+        anyhow::bail!("could not reserve a unique fixture package directory");
+    }
+}
+
+#[test]
+fn repeated_package_nonce_does_not_share_or_remove_a_directory() -> Result<()> {
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let first = Package::reserve(nonce)?;
+    fs::write(first.0.join("owner"), b"first")?;
+    let second = Package::reserve(nonce)?;
+    assert_ne!(first.0, second.0);
+    drop(second);
+    assert_eq!(fs::read(first.0.join("owner"))?, b"first");
+    Ok(())
+}
+
 // The child discovers its installation through current_exe, exactly as the public facade does.
 pub fn package(test: &str) -> Result<Option<PathBuf>> {
     let source = std::env::current_exe()?;
@@ -71,8 +99,7 @@ pub fn package(test: &str) -> Result<Option<PathBuf>> {
         ));
     }
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let package =
-        Package(std::env::temp_dir().join(format!("voice-actor-{}-{nonce}", std::process::id())));
+    let package = Package::reserve(nonce)?;
     let root = &package.0;
     fs::create_dir_all(root.join("bin")).context("create fixture CLI directory")?;
     fs::create_dir_all(root.join("codex-resources/voice/bin"))
