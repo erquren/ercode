@@ -1,0 +1,35 @@
+name: ErCode ARM worktree shutdown diagnostic
+on:
+  push:
+    branches: [ci/ercode-01730-arm-worktree]
+permissions:
+  contents: read
+jobs:
+  arm-worktree:
+    runs-on: macos-15
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: c44ab28913ac715ac83a8d263b95ba00aaaf5770
+          persist-credentials: false
+      - name: Prepare Bazel CI
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: aarch64-apple-darwin
+          cache-scope: bazel-test
+      - name: Run the existing worktree target without test retries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c44ab28913ac715ac83a8d263b95ba00aaaf5770
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --flaky_test_attempts=1 --cache_test_results=no --test_output=all \
+            --build_metadata=COMMIT_SHA=c44ab28913ac715ac83a8d263b95ba00aaaf5770 \
+            --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+            --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+            -- //codex-rs/cli:cli-worktree-test
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
