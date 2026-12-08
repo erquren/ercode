@@ -1207,7 +1207,9 @@ async fn remote_sandboxed_process_preserves_custom_arg0() -> Result<()> {
 }
 
 async fn assert_exec_process_starts_and_exits(use_remote: bool) -> Result<()> {
-    let context = create_process_context(use_remote).await?;
+    let context = create_process_context(use_remote)
+        .await
+        .context("create exec process context")?;
     let thread_id = codex_protocol::ThreadId::from_string("019d25f0-6728-7ce2-908f-c3c187323e5b")?;
     let call_id = "call-λ-'\";$()";
     #[cfg(unix)]
@@ -1253,11 +1255,14 @@ async fn assert_exec_process_starts_and_exits(use_remote: bool) -> Result<()> {
             managed_network: None,
             network_proxy: None,
         })
-        .await?;
+        .await
+        .context("start exec process")?;
     assert_eq!(session.process.process_id().as_str(), "proc-1");
     let wake_rx = session.process.subscribe_wake();
     let (stdout, stderr, status, closed) =
-        collect_process_output_from_events(Arc::clone(&session.process)).await?;
+        collect_process_output_from_events(Arc::clone(&session.process))
+            .await
+            .context("collect exec process output events")?;
     assert_eq!(
         (stdout, stderr, status, closed),
         (
@@ -1268,7 +1273,9 @@ async fn assert_exec_process_starts_and_exits(use_remote: bool) -> Result<()> {
         )
     );
     let (_, exit_code, closed) =
-        collect_process_output_from_reads(session.process, wake_rx).await?;
+        collect_process_output_from_reads(session.process, wake_rx)
+            .await
+            .context("collect exec process output reads")?;
 
     assert_eq!(exit_code, Some(0));
     assert!(closed);
