@@ -1,0 +1,51 @@
+name: ErCode 0.173.0 Windows cloud-tasks diagnostic
+on:
+  push:
+    branches:
+      - ci/ercode-01730-windows-cloud-tasks
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cloud-tasks:
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Verify exact source under test
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = "1adde8d41d60497d53b6eb2b5b261ead3583d053"
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ercode-01730-windows-cloud-tasks.yml"
+
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-clippy
+
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+
+      - name: Run the failing Rust and Clippy target
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          code=0
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --windows-cross-compile -- \
+            build --config=clippy --skip_incompatible_explicit_targets \
+            --build_metadata=COMMIT_SHA="$GITHUB_SHA" --build_metadata=TAG_job=clippy \
+            --color=no --curses=no -- //codex-rs/cloud-tasks:cloud-tasks >"$log" 2>&1 || code=$?
+          tail -n 240 "$log"
+          exit "$code"
