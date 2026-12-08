@@ -726,6 +726,10 @@ trust_level = "trusted"
                         while !output.contains(expected) {
                             let bytes = stdout.recv().await.context("TUI exited before handoff")?;
                             output.push_str(&String::from_utf8_lossy(&bytes));
+                            let replies = queries.feed(&bytes);
+                            if !replies.is_empty() {
+                                session.writer_sender().send(replies).await?;
+                            }
                         }
                         Ok::<_, anyhow::Error>(())
                     })
@@ -738,9 +742,40 @@ trust_level = "trusted"
         } else {
             session.terminate();
         }
-        let exit = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), spawned.exit_rx)
-            .await
-            .context("timed out waiting for the worktree TUI to exit")??;
+        let mut exit_rx = spawned.exit_rx;
+        let mut stdout_open = true;
+        let exit = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), async {
+            loop {
+                tokio::select! {
+                    status = &mut exit_rx => return Ok::<_, anyhow::Error>(status?),
+                    bytes = stdout.recv(), if stdout_open => match bytes {
+                        Some(bytes) => {
+                            output.push_str(&String::from_utf8_lossy(&bytes));
+                            let replies = queries.feed(&bytes);
+                            if !replies.is_empty() {
+                                // The child may exit while a final response is being sent.
+                                let _ = session.writer_sender().send(replies).await;
+                            }
+                        }
+                        None => stdout_open = false,
+                    },
+                }
+            }
+        })
+        .await
+        .with_context(|| {
+            let tail: String = output
+                .chars()
+                .rev()
+                .take(/*n*/ 1000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!(
+                "timed out waiting for the worktree TUI to exit (backend={backend}, fork={fork}, explicit_cd={explicit_cd}): {tail:?}"
+            )
+        })??;
         // Include shutdown output: ConPTY can retain the channel after process exit.
         let _ = tokio::time::timeout(Duration::from_secs(/*secs*/ 1), async {
             while let Some(bytes) = stdout.recv().await {
