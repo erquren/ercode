@@ -161,8 +161,8 @@ jobs:
     defaults: &lint_build_defaults
       run:
         working-directory: codex-rs
-    env: &lint_build_env
-      # Speed up repeated builds with compiled object caching on non-Windows runners.
+    env:
+      &lint_build_env # Speed up repeated builds with compiled object caching on non-Windows runners.
       USE_SCCACHE: ${{ startsWith(matrix.runner, 'windows') && 'false' || 'true' }}
       CARGO_INCREMENTAL: "0"
       SCCACHE_CACHE_SIZE: 10G
