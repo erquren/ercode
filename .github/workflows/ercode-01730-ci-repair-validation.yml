@@ -1,0 +1,80 @@
+name: ErCode 0.173.0 CI repair validation
+on:
+  push:
+    branches: [ci/ercode-01730-ci-repair-validation-r2]
+permissions:
+  contents: read
+jobs:
+  format:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/ruff"
+          "$RUNNER_TEMP/ruff/bin/pip" install ruff==0.15.13
+          "$RUNNER_TEMP/ruff/bin/ruff" format --diff .github/scripts/run_bazel.py .github/scripts/test_run_bazel.py
+          python3 -m unittest discover -s .github/scripts -p test_run_bazel.py
+  windows-setup:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - shell: pwsh
+        run: |
+          if ((just --version) -ne "just 1.51.0" -or $LASTEXITCODE -ne 0) {
+            throw "Pinned just is not available through PATH"
+          }
+  aws:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: '2'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+      - name: Resolve a patched, schema-compatible AWS candidate
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo update -p aws-config --precise 1.13.0 >"$RUNNER_TEMP/aws-resolve.log" 2>&1 || { code=$?; tail -n 100 "$RUNNER_TEMP/aws-resolve.log"; exit "$code"; }
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          json_versions = []
+          for p in packages:
+              if p["name"].startswith(("aws-smithy-", "aws-sdk-")) or p["name"] in ("aws-config", "aws-types"):
+                  print(p["name"], p["version"])
+              if p["name"] == "aws-smithy-json":
+                  json_versions.append(p["version"])
+          assert json_versions and all(tuple(map(int, v.split("."))) >= (0, 62, 7) for v in json_versions)
+          PY
+      - name: Compile authentication tests
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          cargo test --locked -p codex-aws-auth --lib --no-run >"$RUNNER_TEMP/aws-compile.log" 2>&1 || { code=$?; tail -n 100 "$RUNNER_TEMP/aws-compile.log"; exit "$code"; }
+      - name: Run existing authentication tests
+        working-directory: codex-rs
+        shell: bash
+        run: cargo test --locked -p codex-aws-auth --lib
+      - name: Verify the unchanged dependency audit
+        uses: EmbarkStudios/cargo-deny-action@82eb9f621fbc699dd0918f3ea06864c14cc84246
+        with:
+          rust-version: 1.99.1
+          manifest-path: ./codex-rs/Cargo.toml
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-01730-aws-schema-compatible-cargo-lock
+          path: codex-rs/Cargo.lock
+          if-no-files-found: error
