@@ -99,12 +99,22 @@ def bazel_args_with_remote_config(
     if env.get("GITHUB_ACTIONS") == "true":
         cache_args.append("--disk_cache=")
     mirror_flag = "--experimental_downloader_config"
+    mirror_commands = {
+        "aquery",
+        "build",
+        "coverage",
+        "cquery",
+        "fetch",
+        "mod",
+        "query",
+        "run",
+        "test",
+    }
     if (
         env.get("GITHUB_ACTIONS") == "true"
         and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
         and env.get("RUNNER_OS") == "Linux"
-        and args[command_idx]
-        in {"build", "test", "run", "coverage", "fetch", "query", "cquery", "aquery", "mod"}
+        and args[command_idx] in mirror_commands
         and not any(
             arg == mirror_flag or arg.startswith(f"{mirror_flag}=")
             for arg in configured_args[:separator_idx]
