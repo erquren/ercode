@@ -1,0 +1,50 @@
+name: ErCode 0.173.0 AWS dependency candidate
+
+on:
+  push:
+    branches: [ci/ercode-01730-aws-dependency-audit]
+
+permissions:
+  contents: read
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+      - name: Resolve patched AWS dependency family
+        working-directory: codex-rs
+        shell: bash
+        env:
+          CARGO_NET_RETRY: '2'
+        run: |
+          set -euo pipefail
+          cargo update -p aws-config --precise 1.12.0
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          ps = tomllib.loads(Path("Cargo.lock").read_text())["package"]
+          versions = [p["version"] for p in ps if p["name"] == "aws-smithy-json"]
+          print("Pinned aws-smithy-json:", versions)
+          assert versions and all(tuple(map(int, v.split("."))) >= (0, 62, 7) for v in versions), versions
+          PY
+          test "$(git diff --name-only)" = codex-rs/Cargo.lock
+      - name: Save Cargo candidate and reviewable diff
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-01730-aws-cargo-lock-only
+          path: codex-rs/Cargo.lock
+          if-no-files-found: error
+      - name: Run unchanged dependency audit on candidate
+        uses: EmbarkStudios/cargo-deny-action@82eb9f621fbc699dd0918f3ea06864c14cc84246
+        with:
+          rust-version: 1.99.1
+          manifest-path: ./codex-rs/Cargo.toml
+      - name: Test AWS authentication crate without external credentials
+        working-directory: codex-rs
+        shell: bash
+        run: cargo test --locked -p codex-aws-auth --lib
