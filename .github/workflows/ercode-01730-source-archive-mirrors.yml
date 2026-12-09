@@ -1,0 +1,59 @@
+name: ErCode 0.173.0 source archive mirror probe
+
+on:
+  push:
+    branches: [ci/ercode-01730-source-archive-mirrors]
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - archive: alsa-lib-1.2.9.tar.bz2
+            digest: 3JxkP9xMz9BXLMaFhY3UHgivtYPzBGCzF+QYgnX2FbI=
+            primary: https://www.alsa-project.org/files/pub/lib/alsa-lib-1.2.9.tar.bz2
+            mirror_a: https://sources.buildroot.net/alsa-lib/alsa-lib-1.2.9.tar.bz2
+            mirror_b: https://mirrors.nju.edu.cn/buildroot/alsa-lib/alsa-lib-1.2.9.tar.bz2
+          - archive: musl-1.2.6.tar.gz
+            digest: 1YX9O2E8ZhUfwySejtRPdwIMtebB5jWmFtP5+CRgUSo=
+            primary: https://musl.libc.org/releases/musl-1.2.6.tar.gz
+            mirror_a: https://distfiles.gentoo.org/distfiles/9d/musl-1.2.6.tar.gz
+            mirror_b: https://ftp.rrze.uni-erlangen.de/gentoo/distfiles/9d/musl-1.2.6.tar.gz
+    steps:
+      - name: Compare alternate archive bytes to existing Bazel integrity
+        shell: bash
+        env:
+          FILE: ${{ matrix.archive }}
+          EXPECTED: ${{ matrix.digest }}
+          PRIMARY: ${{ matrix.primary }}
+          MIRROR_A: ${{ matrix.mirror_a }}
+          MIRROR_B: ${{ matrix.mirror_b }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mirror_ok=0
+          for source in primary mirror_a mirror_b; do
+            case "$source" in
+              primary) url="$PRIMARY";;
+              mirror_a) url="$MIRROR_A";;
+              mirror_b) url="$MIRROR_B";;
+            esac
+            if ! curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 8 --max-time 40 --max-filesize 5000000 --output "$tmp/$FILE" "$url"; then
+              echo "$source unreachable: $url"
+              continue
+            fi
+            actual="$(openssl dgst -sha256 -binary "$tmp/$FILE" | openssl base64 -A)"
+            if [[ "$actual" == "$EXPECTED" ]]; then
+              echo "$source verified sha256-$actual: $url"
+              if [[ "$source" != primary ]]; then mirror_ok=1; fi
+            else
+              echo "$source rejected sha256-$actual: $url"
+            fi
+          done
+          test "$mirror_ok" = 1
