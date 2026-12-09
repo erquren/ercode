@@ -1,0 +1,27 @@
+name: ErCode 0.173.0 Bazel mirror integration
+on:
+  push:
+    branches: [ci/ercode-01730-bazel-mirror-integration]
+permissions:
+  contents: read
+jobs:
+  fetch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Check wrapper argument behavior
+        run: python3 -m unittest discover -s .github/scripts -p test_run_bazel.py
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: ercode-01730-bazel-mirror-integration
+      - name: Fetch both precise external Bazel repositories
+        shell: bash
+        run: |
+          set -euo pipefail
+          .github/scripts/run_bazel.py fetch \
+            '@@alsa_lib+//:alsa_lib' \
+            '@@llvm++musl+musl_libc//:musl_libc_headers'
