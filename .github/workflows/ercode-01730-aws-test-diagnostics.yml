@@ -1,0 +1,74 @@
+name: ErCode 0.173.0 AWS test diagnostics
+on:
+  push:
+    branches: [ci/ercode-01730-aws-test-diagnostics]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  aws-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_NET_RETRY: '2'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48379124353
+          artifact-ids: 16324207511
+          digest-mismatch: error
+          path: ${{ runner.temp }}/aws-candidate
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+        with:
+          toolchain: '1.99.1'
+      - name: Validate candidate lock identity and patched dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          lock="$RUNNER_TEMP/aws-candidate/Cargo.lock"
+          test -f "$lock"
+          sha256sum "$lock"
+          cp "$lock" codex-rs/Cargo.lock
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          p = tomllib.loads(Path("codex-rs/Cargo.lock").read_text())["package"]
+          versions = [row["version"] for row in p if row["name"] == "aws-smithy-json"]
+          print("aws-smithy-json versions:", versions)
+          assert versions and all(tuple(map(int, v.split("."))) >= (0, 62, 7) for v in versions)
+          PY
+      - name: Compile AWS authentication tests without running them
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/aws-compile.log"
+          if cargo test --locked -p codex-aws-auth --lib --no-run >"$log" 2>&1; then
+            echo 'AWS authentication tests compiled.'
+          else
+            status=$?
+            tail -n 100 "$log"
+            exit "$status"
+          fi
+      - name: Run the existing AWS authentication tests
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/aws-test.log"
+          if cargo test --locked -p codex-aws-auth --lib >"$log" 2>&1; then
+            tail -n 30 "$log"
+          else
+            status=$?
+            tail -n 100 "$log"
+            exit "$status"
+          fi
+      - name: Confirm Cargo did not update the candidate lock
+        if: always()
+        shell: bash
+        run: cmp "$RUNNER_TEMP/aws-candidate/Cargo.lock" codex-rs/Cargo.lock
