@@ -175,9 +175,11 @@ class RunBazelCiTest(unittest.TestCase):
             "RUNNER_OS": "Linux",
         }
         option = "--experimental_downloader_config"
-        config = Path(run_bazel.__file__).with_name("bazel-source-mirrors.cfg").resolve()
+        config = Path(run_bazel.__file__).parent / "bazel-source-mirrors.cfg"
+        config = config.resolve()
         cmd = run_bazel.bazel_command("fetch", "//:target", "--", "rest", env=env)
-        self.assertIn(f"{option}={config}", cmd[:cmd.index("--")])
+        separator = cmd.index("--")
+        self.assertIn(f"{option}={config}", cmd[:separator])
         self.assertTrue(config.is_file())
 
         for other in (
@@ -188,7 +190,8 @@ class RunBazelCiTest(unittest.TestCase):
             cmd = run_bazel.bazel_command("build", "//:target", env=env | other)
             self.assertFalse(any(arg.startswith(option) for arg in cmd), cmd)
 
-        for explicit in ([f"{option}=/tmp/custom.cfg"], [option, "/tmp/custom.cfg"]):
+        custom_path = "/tmp/custom.cfg"
+        for explicit in ([f"{option}={custom_path}"], [option, custom_path]):
             cmd = run_bazel.bazel_command("build", *explicit, "//:target", env=env)
             self.assertEqual(sum(arg.startswith(option) for arg in cmd), 1, cmd)
 
