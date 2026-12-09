@@ -1,0 +1,85 @@
+name: ErCode 0.173.0 lock and Fence validation
+on:
+  push:
+    branches: [ci/ercode-01730-lock-and-fence-validation]
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48414053666
+          artifact-ids: 16339219850
+          digest-mismatch: error
+          path: ${{ runner.temp }}/aws-candidate
+      - name: Install the audited Cargo lock in the isolated checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/aws-candidate/Cargo.lock" codex-rs/Cargo.lock
+          sha256sum codex-rs/Cargo.lock
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: ercode-01730-aws-lock-validation
+      - name: Synchronize and check the Bazel lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/aws-bazel-lock.log"
+          {
+            ./.github/scripts/run_bazel.py mod deps --lockfile_mode=update &&
+            scripts/check-module-bazel-lock.sh &&
+            cmp "$RUNNER_TEMP/aws-candidate/Cargo.lock" codex-rs/Cargo.lock
+          } >"$log" 2>&1 || { code=$?; tail -n 100 "$log"; exit "$code"; }
+          tail -n 12 "$log"
+          git diff --stat
+          unexpected="$(git diff --name-only | grep -vE '^((codex-rs/)?Cargo[.]lock|MODULE[.]bazel[.]lock)$' || true)"
+          test -z "$unexpected"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-01730-audited-aws-cargo-and-bazel-locks
+          path: |
+            codex-rs/Cargo.lock
+            MODULE.bazel.lock
+          if-no-files-found: error
+      - name: Compile the authentication crate with Bazel and exact locks
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/aws-bazel-build.log"
+          ./.github/scripts/run_bazel.py build --jobs=4 --lockfile_mode=error //codex-rs/aws-auth:aws-auth >"$log" 2>&1 || { code=$?; tail -n 100 "$log"; exit "$code"; }
+          tail -n 12 "$log"
+  fence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: openai/fence@d1c866e8c3b6f05c26f76ba84d8a2e402d61ba81
+        with:
+          mode: audit
+          allow_hosted_egress: 'false'
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check changed blob sizes
+        shell: bash
+        run: |
+          python3 scripts/check_blob_size.py \
+            --base 60fc6dd78a78b16488213cf3daa815dedfd9ff3e \
+            --head "$(git rev-parse HEAD)" \
+            --max-bytes 512000 \
+            --allowlist .github/blob-size-allowlist.txt
+      - name: Check for a clean worktree
+        if: success()
+        uses: ./.github/actions/check-clean-worktree
