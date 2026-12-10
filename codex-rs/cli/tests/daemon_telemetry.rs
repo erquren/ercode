@@ -52,6 +52,19 @@ async fn foreground_update_honors_metrics_exporter_and_reports_unconfirmed() -> 
             .received_requests()
             .await
             .context("metric requests")?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let expected_exit = stderr.contains("no daemon package is selected");
+        eprintln!(
+            "analytics={:?}, defaults={}, metrics={}, exit={:?}, expected_no_package={}, usage_error={}, mock_requests={}",
+            analytics_config.trim(),
+            analytics_default_enabled,
+            metrics_enabled,
+            output.status.code(),
+            expected_exit,
+            stderr.contains("Usage:"),
+            requests.len(),
+        );
+        assert!(expected_exit, "daemon update should reach fixture's no-package error");
         assert_eq!(requests.len(), usize::from(metrics_enabled));
         if !metrics_enabled {
             continue;

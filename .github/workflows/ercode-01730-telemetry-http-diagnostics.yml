@@ -1,0 +1,63 @@
+name: Narrow ErCode 0.173.0 failure diagnostics
+on:
+  push:
+    branches: [ci/ercode-01730-telemetry-http-diagnostics]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  windows-telemetry:
+    runs-on: windows-2022
+    timeout-minutes: 150
+    environment:
+      name: bazel
+      deployment: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Run isolated foreground daemon mock-exporter test
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs --windows-cross-compile --remote-download-toplevel -- \
+            test --test_output=all --nocache_test_results --test_arg=--nocapture -- \
+            //codex-rs/cli:cli-daemon_telemetry-test
+  musl-http-logging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment:
+      name: bazel
+      deployment: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-musl
+          cache-scope: bazel-test
+      - name: Separate package concurrency from standalone HTTP log assertion
+        shell: bash
+        run: |
+          set -eu
+          run_case() {
+            ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs -- \
+              test --nocache_test_results --test_output=errors \
+              --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
+              --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
+              "$@" -- //codex-rs/http-client:http-client-unit-tests
+          }
+          parallel=0; isolated=0; serial=0
+          run_case || parallel=$?
+          run_case '--test_arg=outbound_proxy::redirect_integration_tests::route_aware_pool_re_resolves_redirects_and_logs_only_final_outcome' --test_arg=--exact || isolated=$?
+          run_case --test_arg=--test-threads=1 || serial=$?
+          printf 'exit codes: parallel=%s isolated=%s serial=%s\n' "$parallel" "$isolated" "$serial"
+          test "$parallel:$isolated:$serial" = "0:0:0"
