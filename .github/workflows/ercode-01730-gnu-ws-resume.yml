@@ -30,10 +30,10 @@ jobs:
           ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs \
             -- test --test_output=all --nocache_test_results --test_sharding_strategy=disabled \
             --flaky_test_attempts=1 --runs_per_test=3 --test_arg=remote_websocket_client_resumes_session \
-            --test_arg=--nocapture --test_arg=--test-threads=1 \
+            --test_arg=--nocapture \
             --@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0 \
             --@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0 \
             -- //codex-rs/exec-server:exec-server-unit-tests > "$log" 2>&1 || status=$?
           tr -d '\r' < "$log" | grep -E '(ER_WS_TRACE|remote_websocket_client_resumes_session|^test result:|^Executed |ResetWithoutClosingHandshake|FAILED|^ERROR:)' | tail -n 120 || true
-          [ "$status" -eq 0 ] || exit "$status"
+          [ "$status" -eq 0 ] || { tail -n 80 "$log"; exit "$status"; }
           test "$(tr -d '\r' < "$log" | grep -cE '^test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured;')" -ge 3
