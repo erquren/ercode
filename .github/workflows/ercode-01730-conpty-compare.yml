@@ -1,13 +1,13 @@
 name: ErCode ConPTY same-runner comparison
 on:
   push:
-    branches: [ci/ercode-01730-conpty-compare]
+    branches: [ci/ercode-01730-conpty-compare-vs2026]
 permissions:
   contents: read
   id-token: write
 jobs:
   compare:
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
     timeout-minutes: 110
     environment:
       name: bazel
