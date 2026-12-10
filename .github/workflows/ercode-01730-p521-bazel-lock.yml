@@ -1,0 +1,59 @@
+name: ErCode 0.173.0 p521 Bazel lock validation
+on:
+  push:
+    branches: [ci/ercode-01730-p521-bazel-lock]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48566126309
+          artifact-ids: 16423598602
+          digest-mismatch: error
+          path: ${{ runner.temp }}/p521-candidate
+      - name: Install audited Cargo lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/p521-candidate/Cargo.lock" codex-rs/Cargo.lock
+          sha256sum codex-rs/Cargo.lock
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          packages = tomllib.loads(Path("codex-rs/Cargo.lock").read_text())["package"]
+          assert [p["version"] for p in packages if p["name"] == "p521"] == ["0.14.1"]
+          PY
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-unknown-linux-gnu
+          cache-scope: ercode-01730-p521-lock-validation
+      - name: Synchronize and validate both lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/p521-bazel-lock.log"
+          {
+            ./.github/scripts/run_bazel.py mod deps --lockfile_mode=update &&
+            scripts/check-module-bazel-lock.sh &&
+            cmp "$RUNNER_TEMP/p521-candidate/Cargo.lock" codex-rs/Cargo.lock
+          } >"$log" 2>&1 || { code=$?; tail -n 80 "$log"; exit "$code"; }
+          tail -n 15 "$log"
+          sha256sum codex-rs/Cargo.lock MODULE.bazel.lock
+          git diff --stat
+          test "$(git diff --name-only)" = "$(printf 'MODULE.bazel.lock\ncodex-rs/Cargo.lock')"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-01730-p521-cargo-and-bazel-locks
+          path: |
+            codex-rs/Cargo.lock
+            MODULE.bazel.lock
+          if-no-files-found: error
