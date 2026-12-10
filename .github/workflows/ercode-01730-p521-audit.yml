@@ -1,0 +1,60 @@
+name: ErCode 0.173.0 p521 dependency candidate
+on:
+  push:
+    branches: [ci/ercode-01730-p521-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, candidate]
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8
+      - name: Resolve the minimum patched p521
+        if: matrix.variant == 'candidate'
+        working-directory: codex-rs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo update -p p521 --precise 0.14.1
+          test "$(git diff --name-only)" = codex-rs/Cargo.lock
+          git diff --numstat
+      - name: Run pinned dependency audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -t ercode-cargo-deny "https://github.com/EmbarkStudios/cargo-deny-action.git#82eb9f621fbc699dd0918f3ea06864c14cc84246" > "$RUNNER_TEMP/deny-build.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/deny-build.log"; exit 1; }
+          set +e
+          docker run --rm --volume "$PWD:/github/workspace" --workdir /github/workspace ercode-cargo-deny \
+            1.99.1 "" "" "" false --log-level warn --manifest-path ./codex-rs/Cargo.toml --all-features --locked check \
+            > "$RUNNER_TEMP/ercode-deny.log" 2>&1
+          code=$?
+          set -e
+          {
+            echo "Pinned cargo-deny exit status: $code"
+            grep -Eo '(RUSTSEC-[0-9]{4}-[0-9]+|advisories (ok|FAILED)|bans (ok|FAILED)|licenses (ok|FAILED)|sources (ok|FAILED)|could not download|failed to fetch|failed to load manifest|failed to sync|timed out|checksum mismatch|no space left on device)' "$RUNNER_TEMP/ercode-deny.log" | sort -u || true
+          } > "$RUNNER_TEMP/audit-status.txt"
+          cat "$RUNNER_TEMP/audit-status.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+      - name: Save sanitized audit result
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: audit-status-${{ matrix.variant }}
+          path: ${{ runner.temp }}/audit-status.txt
+          if-no-files-found: ignore
+      - name: Save passing Cargo lock candidate
+        if: matrix.variant == 'candidate'
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-p521-cargo-lock
+          path: codex-rs/Cargo.lock
+          if-no-files-found: error
