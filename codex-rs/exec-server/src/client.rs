@@ -3079,19 +3079,23 @@ mod tests {
         let (resumed_tx, resumed_rx) = oneshot::channel();
         let (finish_tx, finish_rx) = oneshot::channel();
         let server = tokio::spawn(async move {
+            eprintln!("ER_WS_TRACE server: waiting for first connection");
             let mut first = accept_websocket(&listener).await;
+            eprintln!("ER_WS_TRACE server: first connection accepted");
             complete_websocket_initialize(
                 &mut first,
                 "session-1",
                 /*expected_resume_session_id*/ None,
             )
             .await;
+            eprintln!("ER_WS_TRACE server: first initialize complete");
             if health_check_timeout {
                 let JSONRPCMessage::Request(request) = read_jsonrpc_websocket(&mut first).await
                 else {
                     panic!("expected environment info request");
                 };
                 assert_eq!(request.method, "environment/info");
+                eprintln!("ER_WS_TRACE server: health check received");
                 // Keep the socket open without answering. The client must close it itself.
                 while let Some(Ok(message)) = first.next().await {
                     assert!(matches!(message, Message::Ping(_) | Message::Close(_)));
@@ -3103,13 +3107,16 @@ mod tests {
                 first.close(None).await.expect("websocket should close");
             }
 
+            eprintln!("ER_WS_TRACE server: waiting for resumed connection");
             let mut resumed = accept_websocket(&listener).await;
+            eprintln!("ER_WS_TRACE server: resumed connection accepted");
             complete_websocket_initialize(
                 &mut resumed,
                 "session-1",
                 /*expected_resume_session_id*/ Some("session-1"),
             )
             .await;
+            eprintln!("ER_WS_TRACE server: resumed initialize complete");
             resumed_tx.send(()).expect("resume should signal");
             finish_rx.await.expect("test should finish");
         });
@@ -3124,12 +3131,14 @@ mod tests {
             HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
         );
         let stable_client = client.get().await.expect("client should connect");
+        eprintln!("ER_WS_TRACE client: first initialization returned");
         if health_check_timeout {
             let error = stable_client
                 .force_environment_info()
                 .await
                 .expect_err("unanswered health check should time out");
             assert!(error.to_string().contains("timed out"));
+            eprintln!("ER_WS_TRACE client: health check timed out as expected");
         }
         timeout(Duration::from_secs(1), resumed_rx)
             .await
