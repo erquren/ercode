@@ -20,6 +20,9 @@ jobs:
         with:
           target: x86_64-pc-windows-gnullvm
           cache-scope: bazel-test
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
       - name: Compare fork and upstream fixtures with identical code and tools
         shell: bash
         run: |
