@@ -1,0 +1,48 @@
+name: ErCode ConPTY same-runner comparison
+on:
+  push:
+    branches: [ci/ercode-01730-conpty-compare]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 110
+    environment:
+      name: bazel
+      deployment: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - name: Compare fork and upstream fixtures with identical code and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=codex-rs/utils/pty/src/windows_tests.rs
+          backup="$(mktemp)"
+          cp "$p" "$backup"
+          trap 'cp "$backup" "$p"; rm -f "$backup"' EXIT
+          run_conpty() {
+            ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs --windows-cross-compile --remote-download-toplevel -- \
+              test --test_output=all --flaky_test_attempts=1 --runs_per_test=3 --nocache_test_results \
+              "--test_arg=$1" --test_arg=--exact -- //codex-rs/utils/pty:pty-unit-tests
+          }
+          di=tests::windows_tests::conpty_delivers_input_to_foreground_children
+          cc=tests::windows_tests::conpty_ctrl_c_interrupts_powershell_foreground_child
+          fork_input=0; fork_interrupt=0; upstream_input=0; upstream_interrupt=0
+          run_conpty "$di" || fork_input=$?
+          run_conpty "$cc" || fork_interrupt=$?
+          cp .github/diagnostics/upstream-conpty-01730.txt "$p"
+          run_conpty "$di" || upstream_input=$?
+          run_conpty "$cc" || upstream_interrupt=$?
+          printf 'conpty results: fork_input=%s fork_interrupt=%s upstream_input=%s upstream_interrupt=%s\n' "$fork_input" "$fork_interrupt" "$upstream_input" "$upstream_interrupt"
+          test "$fork_input:$fork_interrupt:$upstream_input:$upstream_interrupt" = "0:0:0:0"
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
