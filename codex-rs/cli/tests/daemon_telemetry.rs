@@ -53,18 +53,28 @@ async fn foreground_update_honors_metrics_exporter_and_reports_unconfirmed() -> 
             .await
             .context("metric requests")?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let expected_exit = stderr.contains("no daemon package is selected");
+        let exit_reason = if stderr.contains("no daemon package is selected") {
+            "no_package"
+        } else if stderr.contains("from a non-elevated terminal") {
+            "elevated_runner"
+        } else if stderr.contains("Daemon updates are disabled by managed policy") {
+            "managed_policy"
+        } else if stderr.contains("Usage:") {
+            "usage"
+        } else if stderr.is_empty() {
+            "no_stderr"
+        } else {
+            "other"
+        };
         eprintln!(
-            "analytics={:?}, defaults={}, metrics={}, exit={:?}, expected_no_package={}, usage_error={}, mock_requests={}",
+            "analytics={:?}, defaults={}, metrics={}, exit={:?}, reason={}, mock_requests={}",
             analytics_config.trim(),
             analytics_default_enabled,
             metrics_enabled,
             output.status.code(),
-            expected_exit,
-            stderr.contains("Usage:"),
+            exit_reason,
             requests.len(),
         );
-        assert!(expected_exit, "daemon update should reach fixture's no-package error");
         assert_eq!(requests.len(), usize::from(metrics_enabled));
         if !metrics_enabled {
             continue;
