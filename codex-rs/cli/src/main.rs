@@ -816,10 +816,12 @@ fn run_update_action(
         let executable = cli_executable
             .ok_or_else(|| anyhow::anyhow!("Cannot locate the launching ercode CLI"))?;
         println!("Updating the local background server...");
+        eprintln!("ER_WORKTREE_TRACE parent: invoking update subprocess");
         let status = std::process::Command::new(executable)
             .args(source.command_args())
             .env(codex_app_server_daemon::telemetry::HANDOFF_ENV, "1")
             .status()?;
+        eprintln!("ER_WORKTREE_TRACE parent: update subprocess returned");
         anyhow::ensure!(
             status.success(),
             "Daemon update failed with status {status}"
@@ -1458,10 +1460,13 @@ async fn dispatch_cli(
                         from_cli: true,
                         yes,
                     } => {
+                        eprintln!("ER_WORKTREE_TRACE child: before reviewed package update");
                         let result = codex_app_server_daemon::update_from_cli(|request| {
+                            eprintln!("ER_WORKTREE_TRACE child: package confirmation callback");
                             daemon_install::confirm_install(request, yes)
                         })
                         .await;
+                        eprintln!("ER_WORKTREE_TRACE child: reviewed package update returned");
                         daemon_telemetry::record_command(
                             &root_config_overrides,
                             analytics_default_enabled,
@@ -1469,6 +1474,7 @@ async fn dispatch_cli(
                             &result,
                         )
                         .await;
+                        eprintln!("ER_WORKTREE_TRACE child: telemetry returned");
                         if let Some(output) = result? {
                             println!("{}", serde_json::to_string(&output)?);
                         }
