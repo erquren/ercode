@@ -25,8 +25,8 @@ jobs:
     # PRs use the sharded Windows cross-compiled test jobs below. Post-merge
     # pushes to main also run the native Windows test job for broader Windows
     # signal without putting PR latency back on the critical path.
-    # Allow the full Apple Silicon and GNU test graphs to finish on cold caches.
-    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || matrix.target == 'x86_64-unknown-linux-gnu' && 330 || 240 }}
+    # Allow the full Apple Silicon and Linux test graphs to finish on cold caches.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || (matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'x86_64-unknown-linux-musl') && 330 || 240 }}
     strategy:
       fail-fast: false
       matrix:
@@ -411,8 +411,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # Cold-cache Apple Silicon lint reached the five-hour cap near completion.
-    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || 240 }}
+    # Allow the full lint graph to finish on standard hosted runners.
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || matrix.target == 'x86_64-pc-windows-gnullvm' && 330 || 240 }}
     strategy:
       fail-fast: false
       matrix:
@@ -523,7 +523,7 @@ jobs:
           if [[ "${RUNNER_OS}" == "Windows" ]]; then
             bazel_wrapper_args+=(--windows-cross-compile)
             bazel_target_list_args+=(--windows-cross-compile)
-            bazel_clippy_args+=(--skip_incompatible_explicit_targets)
+            bazel_clippy_args+=(--skip_incompatible_explicit_targets --jobs=4)
           fi
 
           bazel_target_lines="$(./scripts/list-bazel-clippy-targets.sh "${bazel_target_list_args[@]}")"
@@ -568,7 +568,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 300 || 240 }}
+    timeout-minutes: ${{ matrix.target == 'aarch64-apple-darwin' && 350 || 240 }}
     strategy:
       fail-fast: false
       matrix:
