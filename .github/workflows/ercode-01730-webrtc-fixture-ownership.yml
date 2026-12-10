@@ -1,0 +1,51 @@
+name: ErCode Windows WebRTC fixture ownership
+on:
+  push:
+    branches: [ci/ercode-01730-webrtc-fixture-ownership]
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 190
+    environment:
+      name: bazel
+      deployment: false
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: x86_64-pc-windows-gnullvm
+          cache-scope: bazel-test
+      - uses: ./.github/actions/setup-bazel-windows
+        with:
+          target: x86_64-pc-windows-msvc
+      - name: Compare original and atomic fixture directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=codex-rs/realtime-webrtc/tests/common/mod.rs
+          test "$(git rev-parse HEAD^)" = "748ef772ed23ead6727e5d68d5b106b46da8c751"
+          patch="$(mktemp)"
+          cp "$p" "$patch"
+          trap 'cp "$patch" "$p"; rm -f "$patch"' EXIT
+          run_actor_tests() {
+            ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs --windows-cross-compile --remote-download-toplevel -- \
+              test --test_output=all --flaky_test_attempts=1 --runs_per_test=8 --nocache_test_results -- \
+              //codex-rs/realtime-webrtc:realtime-webrtc-session_actor-test
+          }
+          git show "HEAD^:$p" > "$p"
+          control=0
+          run_actor_tests || control=$?
+          cp "$patch" "$p"
+          candidate=0
+          run_actor_tests || candidate=$?
+          printf 'fixture results: original=%s atomic=%s\n' "$control" "$candidate"
+          test "$candidate" -eq 0
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
