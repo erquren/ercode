@@ -1,0 +1,82 @@
+name: ErCode Mac package-test disk diagnostic
+on:
+  push:
+    branches:
+      - ci/ercode-01730-mac-package-headroom
+    paths:
+      - .github/workflows/ercode-01730-mac-package-headroom.yml
+permissions:
+  contents: read
+jobs:
+  package-headroom:
+    runs-on: macos-15
+    timeout-minutes: 340
+    env:
+      RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
+      - name: Prepare Bazel CI
+        id: prepare_bazel
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: aarch64-apple-darwin
+          cache-scope: bazel-${{ github.job }}
+
+      - name: Measure disk during focused package test
+        shell: bash
+        run: |
+          set -euo pipefail
+          report() {
+            date -u
+            df -k "$RUNNER_TEMP" "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}"
+            df -i "$RUNNER_TEMP"
+          }
+          report
+          (while sleep 60; do report || true; done) &
+          monitor=$!
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            kill "$monitor" 2>/dev/null || true
+            report || true
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          ./.github/scripts/run-bazel-ci.sh \
+            --print-failed-action-summary --print-failed-test-logs \
+            -- test --test_tag_filters=-argument-comment-lint --test_verbose_timeout_warnings \
+            "--build_metadata=COMMIT_SHA=$GITHUB_SHA" \
+            "--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0" \
+            "--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0" \
+            -- //codex-rs/cli:cli-app_server_daemon_package-test
