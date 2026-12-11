@@ -6,7 +6,6 @@ use anyhow::Context;
 use anyhow::Result;
 use anyhow::ensure;
 use app_test_support::create_fake_rollout;
-use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn resume_lists_all_providers_and_fork_keeps_provider_filter() -> Result<()> {
@@ -123,6 +122,7 @@ async fn selected_gateway_authenticates_before_its_first_chat() -> Result<()> {
     let cwd = workspace.path().canonicalize()?;
     let profile = home.path().join("work.config.toml");
     let auth = home.path().join("auth.json");
+    let config_path = home.path().join("config.toml");
     let url = server.uri();
     let trusted = toml::Value::String(cwd.display().to_string());
     std::fs::write(
@@ -150,41 +150,40 @@ requires_openai_auth = true
 "#
         ),
     )?;
-    let mut terminal = PtyCodex::start(
+    let mut terminal = PtyCodex::start_for_login(
         &cwd,
         home,
         &["--profile", "work", "--no-daemon", "verify the gateway"],
     )?;
     terminal
-        .wait_for_screen("Sign in another way")
+        .wait_for_screen("API Base URL")
         .with_context(|| terminal.screen_contents())?;
-    // Startup drains input after its first draw. Retry the menu shortcut until it is accepted.
-    let deadline = std::time::Instant::now() + Duration::from_secs(/*secs*/ 30);
-    while !terminal.screen_contains("Use a custom provider or gateway") {
-        ensure!(
-            std::time::Instant::now() < deadline,
-            "gateway option missing: {}",
-            terminal.screen_contents()
-        );
-        terminal.write_input(b"2")?;
-        terminal.read_output(Duration::from_millis(/*millis*/ 50))?;
-    }
+    terminal.write_input(b"\x1b")?;
+    terminal.wait_for_screen("Use a custom provider or gateway")?;
     // Arrow navigation avoids carrying the menu shortcut across two screens.
     terminal.write_input(b"\x1b[B\r")?;
     terminal.wait_for_screen("Office gateway")?;
     terminal.write_input(b"\x1b[H\r")?;
+    terminal.wait_for_screen("HTTP plaintext warning")?;
+    terminal.wait_for_screen(&format!("{url}/v1"))?;
+    assert!(!auth.exists(), "credential stored before consent");
+    terminal.write_input(b"TRUST\r")?;
     terminal.wait_for_screen("Paste or type your API key")?;
-    let deadline = std::time::Instant::now() + Duration::from_secs(/*secs*/ 30);
-    while !auth.is_file() && terminal.screen_contains("Paste or type your API key") {
-        ensure!(
-            std::time::Instant::now() < deadline,
-            "API key was not saved: {}",
-            terminal.screen_contents()
-        );
-        terminal.write_input(b"\r")?;
-        terminal.read_output(Duration::from_millis(/*millis*/ 50))?;
-    }
+    terminal.wait_for_screen("Sign in to Office gateway")?;
+    assert!(!auth.exists(), "credential stored before confirmation");
+    terminal.write_input(b"selected-gateway-synthetic-key\r")?;
     terminal.wait_for_screen("gateway handoff verified")?;
+    let stored: serde_json::Value = serde_json::from_slice(&std::fs::read(auth)?)?;
+    assert!(stored["OPENAI_API_KEY"].as_str() == Some("selected-gateway-synthetic-key"));
+    for path in [&config_path, &profile] {
+        if path.exists() {
+            let content = std::fs::read_to_string(path)?;
+            assert!(
+                !content.contains("model_providers.ercode-api"),
+                "gateway sign-in wrote a replacement provider"
+            );
+        }
+    }
     let first_chat = reply
         .requests()
         .into_iter()
@@ -197,7 +196,7 @@ requires_openai_auth = true
         .context("the selected gateway received the first chat")?;
     assert_eq!(
         first_chat.header("authorization").as_deref(),
-        Some("Bearer focus-palette-test")
+        Some("Bearer selected-gateway-synthetic-key")
     );
     Ok(())
 }

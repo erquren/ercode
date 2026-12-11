@@ -1560,7 +1560,7 @@ mod tests {
             } else {
                 CompactionRequestKind::Foreground(&cancellation)
             },
-            None,
+            /*model_request_started_at*/ None,
         )
         .await;
 
@@ -1640,7 +1640,10 @@ mod tests {
         } else {
             CompactionRequestKind::Foreground(&cancellation)
         };
-        let result = collect_compaction_output(&sess, &turn, stream, kind, None).await;
+        let result = collect_compaction_output(
+            &sess, &turn, stream, kind, /*model_request_started_at*/ None,
+        )
+        .await;
         let error = result.err().expect("no installable summary");
         if interrupted && !background {
             assert!(matches!(error.details(), CodexErrorDetails::TurnAborted));
@@ -1708,7 +1711,7 @@ mod tests {
             &turn_context,
             stream,
             CompactionRequestKind::Foreground(&CancellationToken::new()),
-            None,
+            /*model_request_started_at*/ None,
         )
         .await
         .expect("compaction should be collected");

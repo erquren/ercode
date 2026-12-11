@@ -8,6 +8,7 @@ use codex_app_server_protocol::ConfigBatchWriteParams;
 impl Default for ApiKeyInputState {
     fn default() -> Self {
         Self {
+            selected_gateway: None,
             base_url: "https://api.openai.com/v1".into(),
             http_consent: String::new(),
             consented_endpoint: None,
@@ -30,6 +31,21 @@ impl ApiKeyInputState {
             model: config.model.clone().unwrap_or_default(),
             ..Self::default()
         }
+    }
+
+    fn for_selected_gateway(name: String, base_url: &str) -> Result<Self, &'static str> {
+        let base_url = validate_api_base_url(base_url)?;
+        let field = if base_url.starts_with("http://") {
+            ApiSetupField::HttpConsent
+        } else {
+            ApiSetupField::Key
+        };
+        Ok(Self {
+            selected_gateway: Some(name),
+            base_url,
+            field,
+            ..Self::default()
+        })
     }
 
     fn current_value_mut(&mut self) -> &mut String {
@@ -158,16 +174,17 @@ where
     {
         return Err("Confirm the plaintext HTTP warning for this endpoint before saving.");
     }
-    if !send(ClientRequest::ConfigBatchWrite {
-        request_id: onboarding_request_id(),
-        params: ConfigBatchWriteParams {
-            edits: provider_edits(state),
-            file_path: None,
-            expected_version: None,
-            reload_user_config: true,
-        },
-    })
-    .await
+    if state.selected_gateway.is_none()
+        && !send(ClientRequest::ConfigBatchWrite {
+            request_id: onboarding_request_id(),
+            params: ConfigBatchWriteParams {
+                edits: provider_edits(state),
+                file_path: None,
+                expected_version: None,
+                reload_user_config: true,
+            },
+        })
+        .await
     {
         return Err(
             "API setup could not be saved. Sign out and unset authentication environment variables before changing endpoints, or check configuration permissions.",
@@ -181,9 +198,11 @@ where
     })
     .await
     {
-        return Err(
-            "Endpoint saved, but the API key could not be stored. Check your credential backend and retry.",
-        );
+        return Err(if state.selected_gateway.is_some() {
+            "The API key could not be stored. Check your credential backend and retry."
+        } else {
+            "Endpoint saved, but the API key could not be stored. Check your credential backend and retry."
+        });
     }
     Ok(())
 }
@@ -207,15 +226,25 @@ pub(super) fn render_api_setup(
             "Model ID · 2/3",
             "Enter a model ID from your provider; no model lookup will run.",
         ),
+        ApiSetupField::Key if state.selected_gateway.is_some() => (
+            "Paste or type your API key",
+            "The key is masked. Verify the selected gateway before saving.",
+        ),
         ApiSetupField::Key => (
             "API key · 3/3",
             "The key is masked. Only save if you trust this API endpoint.",
         ),
     };
-    let mut lines: Vec<Line> = vec![
-        "First-run API setup for ercode".bold().into(),
-        "Already signed in? Sign out before changing your endpoint.".into(),
-        "Responses API compatibility is required (not Chat Completions).".into(),
+    let mut lines: Vec<Line> = if let Some(name) = &state.selected_gateway {
+        vec![format!("Sign in to {name}").bold().into()]
+    } else {
+        vec![
+            "First-run API setup for ercode".bold().into(),
+            "Already signed in? Sign out before changing your endpoint.".into(),
+            "Responses API compatibility is required (not Chat Completions).".into(),
+        ]
+    };
+    lines.extend::<[Line; 5]>([
         hint.into(),
         "".into(),
         label.bold().into(),
@@ -225,14 +254,16 @@ pub(super) fn render_api_setup(
             state.visible_value().into()
         },
         "".into(),
-    ];
+    ]);
     if state.field == ApiSetupField::HttpConsent {
         lines.push(format!("Confirm endpoint: {}", state.base_url).into());
         lines.push("Local hostnames are not verified; confirm the destination yourself.".into());
     }
     if state.field == ApiSetupField::Key {
         lines.push(format!("Endpoint: {}", state.base_url).into());
-        lines.push(format!("Model: {}", state.model).into());
+        if state.selected_gateway.is_none() {
+            lines.push(format!("Model: {}", state.model).into());
+        }
         lines.push(
             "Stored by your configured credential backend; it may use private auth.json."
                 .dim()
@@ -283,12 +314,22 @@ impl AuthModeWidget {
                 return true;
             }
             if keys::CANCEL.is_pressed(*event) {
-                match state.field {
-                    ApiSetupField::BaseUrl => *guard = SignInState::PickMode,
-                    ApiSetupField::HttpConsent | ApiSetupField::Model => state.return_to_url(),
-                    ApiSetupField::Key => {
-                        state.value.clear();
-                        state.field = ApiSetupField::Model;
+                if state.selected_gateway.is_some() {
+                    state.value.clear();
+                    state.reset_http_consent();
+                    state.field = if state.base_url.starts_with("http://") {
+                        ApiSetupField::HttpConsent
+                    } else {
+                        ApiSetupField::Key
+                    };
+                } else {
+                    match state.field {
+                        ApiSetupField::BaseUrl => *guard = SignInState::PickMode,
+                        ApiSetupField::HttpConsent | ApiSetupField::Model => state.return_to_url(),
+                        ApiSetupField::Key => {
+                            state.value.clear();
+                            state.field = ApiSetupField::Model;
+                        }
                     }
                 }
                 self.set_error(/*message*/ None);
@@ -305,7 +346,13 @@ impl AuthModeWidget {
                                     ApiSetupField::Model
                                 };
                             }
-                            ApiSetupField::HttpConsent => state.field = ApiSetupField::Model,
+                            ApiSetupField::HttpConsent => {
+                                state.field = if state.selected_gateway.is_some() {
+                                    ApiSetupField::Key
+                                } else {
+                                    ApiSetupField::Model
+                                };
+                            }
                             ApiSetupField::Model => state.field = ApiSetupField::Key,
                             ApiSetupField::Key => {
                                 state.saving = true;
@@ -369,6 +416,23 @@ impl AuthModeWidget {
         *self.sign_in_state.write().unwrap() =
             SignInState::ApiKeyEntry(ApiKeyInputState::default());
         self.request_frame.schedule_frame();
+    }
+
+    pub(in crate::onboarding) fn start_selected_gateway_api_key(
+        &mut self,
+        config: &crate::legacy_core::config::Config,
+    ) -> color_eyre::Result<()> {
+        color_eyre::eyre::ensure!(self.is_api_login_allowed(), "{API_KEY_DISABLED_MESSAGE}");
+        let base_url = config.model_provider.base_url.as_deref().ok_or_else(|| {
+            color_eyre::eyre::eyre!("The selected gateway has no explicit API Base URL.")
+        })?;
+        let state =
+            ApiKeyInputState::for_selected_gateway(config.model_provider.name.clone(), base_url)
+                .map_err(|reason| color_eyre::eyre::eyre!(reason))?;
+        self.set_error(/*message*/ None);
+        *self.sign_in_state.write().unwrap() = SignInState::ApiKeyEntry(state);
+        self.request_frame.schedule_frame();
+        Ok(())
     }
 
     fn save_api_setup(&mut self, mut state: ApiKeyInputState) {
@@ -464,7 +528,7 @@ mod tests {
         };
         let area = Rect::new(0, 0, 100, 16);
         let mut buffer = Buffer::empty(area);
-        render_api_setup(area, &mut buffer, &state, None);
+        render_api_setup(area, &mut buffer, &state, /*error*/ None);
         let rendered = buffer
             .content
             .iter()
@@ -534,6 +598,47 @@ mod tests {
         *state.current_value_mut() = "http://inference.lan/v1".into();
         assert!(state.consented_endpoint.is_none());
         assert!(state.http_consent.is_empty());
+    }
+
+    #[tokio::test]
+    async fn selected_gateway_login_never_rewrites_provider_and_requires_http_consent() {
+        for endpoint in [
+            "https://office.example.test/v1",
+            "http://127.0.0.1:54321/v1",
+        ] {
+            let mut state =
+                ApiKeyInputState::for_selected_gateway("Office gateway".into(), endpoint)
+                    .expect("valid selected endpoint");
+            assert_eq!(state.base_url, endpoint);
+            if endpoint.starts_with("http://") {
+                assert!(state.field == ApiSetupField::HttpConsent);
+                let result = persist_api_setup(&state, |_| -> std::future::Ready<bool> {
+                    panic!("unconfirmed HTTP must not issue a request");
+                })
+                .await;
+                assert!(result.is_err());
+                state.http_consent = "TRUST".into();
+                state.validate_current().expect("exact HTTP consent");
+                state.field = ApiSetupField::Key;
+            }
+            assert!(state.field == ApiSetupField::Key);
+            state.value = "synthetic-key-for-local-test".into();
+            let calls = std::cell::Cell::new(0);
+            persist_api_setup(&state, |request| {
+                match request {
+                    ClientRequest::LoginAccount {
+                        params: LoginAccountParams::ApiKey { api_key },
+                        ..
+                    } => assert_eq!(api_key, state.value),
+                    _ => panic!("selected gateway login must not alter configuration"),
+                }
+                calls.set(calls.get() + 1);
+                std::future::ready(true)
+            })
+            .await
+            .expect("credential stored");
+            assert_eq!(calls.get(), 1);
+        }
     }
 
     #[tokio::test]

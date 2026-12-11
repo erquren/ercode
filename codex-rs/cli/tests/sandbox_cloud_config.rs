@@ -173,9 +173,10 @@ async fn run_cloud_sandbox(args: &[&str], bundle: Value) -> Result<Option<TempDi
         stderr,
     );
     if !nested_macos_sandbox_unavailable {
-        assert!(
-            String::from_utf8(output.stdout)?.starts_with("codex"),
-            "expected the sandboxed Codex version command to run",
+        assert_eq!(
+            String::from_utf8(output.stdout)?.trim_end(),
+            concat!("er ", env!("CARGO_PKG_VERSION")),
+            "expected the sandboxed er version command to run",
         );
     }
 

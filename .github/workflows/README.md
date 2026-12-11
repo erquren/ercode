@@ -2,6 +2,13 @@
 
 The workflows in this directory are split so that pull requests get fast, review-friendly signal while `main` still gets the full cross-platform verification pass.
 
+## ErCode release platforms
+
+Apple Silicon (`aarch64-apple-darwin`) is the macOS target for ErCode release
+verification. Intel macOS is not a required platform in the ErCode Bazel,
+post-merge Cargo, or V8 canary matrices. This does not change the existing
+ErCode package targets or the separate rusty-v8 tagged release workflow.
+
 ## Pull Requests
 
 - Required checks run against GitHub's synthetic merge commit, not the pull

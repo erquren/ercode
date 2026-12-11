@@ -366,7 +366,7 @@ mod tests {
         let row = StatusIndicatorWidget::new(
             AppEventSender::new(tx),
             FrameRequester::test_dummy(),
-            false,
+            /*animations_enabled*/ false,
             Default::default(),
         );
         let mut timer = StatusTimer::default();
@@ -380,11 +380,11 @@ mod tests {
             timer: &timer,
         };
         assert_eq!(
-            status.lines(80)[0].to_string(),
+            status.lines(/*width*/ 80)[0].to_string(),
             "Working (0s · ~34t/s • esc to interrupt)"
         );
         assert_eq!(
-            status.lines(31)[0].to_string(),
+            status.lines(/*width*/ 31)[0].to_string(),
             "Working (0s • esc to interrupt)"
         );
     }

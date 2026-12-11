@@ -98,6 +98,30 @@ def bazel_args_with_remote_config(
     # Avoid storing a second copy while using the GCS action cache.
     if env.get("GITHUB_ACTIONS") == "true":
         cache_args.append("--disk_cache=")
+    mirror_flag = "--experimental_downloader_config"
+    mirror_commands = {
+        "aquery",
+        "build",
+        "coverage",
+        "cquery",
+        "fetch",
+        "mod",
+        "query",
+        "run",
+        "test",
+    }
+    if (
+        env.get("GITHUB_ACTIONS") == "true"
+        and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
+        and env.get("RUNNER_OS") == "Linux"
+        and args[command_idx] in mirror_commands
+        and not any(
+            arg == mirror_flag or arg.startswith(f"{mirror_flag}=")
+            for arg in configured_args[:separator_idx]
+        )
+    ):
+        mirrors = Path(__file__).with_name("bazel-source-mirrors.cfg").resolve()
+        cache_args.append(f"{mirror_flag}={mirrors}")
     bucket = env.get("CODEX_BAZEL_GCS_BUCKET")
     credentials = env.get("CODEX_BAZEL_GCS_CREDENTIALS")
     if (

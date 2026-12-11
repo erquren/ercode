@@ -44,7 +44,10 @@ jobs:
     # Keep the Bazel CLI build advisory until the public build and cache rollout is verified.
     continue-on-error: true
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # A cold fork build still compiles V8 before exercising the SDKs.
+    # Cold V8 compilation can take nearly three hours on the hosted runner.
+    # Leave time for both TypeScript and Python SDK tests after the build.
+    timeout-minutes: 240
     environment:
       name: bazel
       deployment: false
@@ -118,7 +121,10 @@ jobs:
           install_dir="${GITHUB_WORKSPACE}/.tmp/sdk-ci"
           mkdir -p "${install_dir}"
           install -m 755 "${bazel_output_paths[@]}" "${install_dir}"
-          echo "CODEX_EXEC_PATH=${install_dir}/codex" >> "$GITHUB_ENV"
+          # The upstream :codex target is an alias; the fork's executable is er.
+          test -x "${install_dir}/er"
+          test -x "${install_dir}/codex-code-mode-host"
+          echo "CODEX_EXEC_PATH=${install_dir}/er" >> "$GITHUB_ENV"
 
       - name: Warm up Bazel-built codex
         shell: bash

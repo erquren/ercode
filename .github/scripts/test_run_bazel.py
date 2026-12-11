@@ -168,6 +168,33 @@ class RunBazelCiTest(unittest.TestCase):
             ],
         )
 
+    def test_bazel_source_mirrors_are_only_default_on_hosted_linux(self) -> None:
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "RUNNER_ENVIRONMENT": "github-hosted",
+            "RUNNER_OS": "Linux",
+        }
+        option = "--experimental_downloader_config"
+        config = Path(run_bazel.__file__).parent / "bazel-source-mirrors.cfg"
+        config = config.resolve()
+        cmd = run_bazel.bazel_command("fetch", "//:target", "--", "rest", env=env)
+        separator = cmd.index("--")
+        self.assertIn(f"{option}={config}", cmd[:separator])
+        self.assertTrue(config.is_file())
+
+        for other in (
+            {"RUNNER_ENVIRONMENT": "self-hosted"},
+            {"RUNNER_OS": "Windows"},
+            {"GITHUB_ACTIONS": "false"},
+        ):
+            cmd = run_bazel.bazel_command("build", "//:target", env=env | other)
+            self.assertFalse(any(arg.startswith(option) for arg in cmd), cmd)
+
+        custom_path = "/tmp/custom.cfg"
+        for explicit in ([f"{option}={custom_path}"], [option, custom_path]):
+            cmd = run_bazel.bazel_command("build", *explicit, "//:target", env=env)
+            self.assertEqual(sum(arg.startswith(option) for arg in cmd), 1, cmd)
+
     def test_main_preserves_spaced_argument_and_child_exit_status(self) -> None:
         spaced_arg = (
             r"--test_env=PATH=C:\Program Files\PowerShell\7;C:\Program Files\Git\bin"
