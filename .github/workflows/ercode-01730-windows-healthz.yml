@@ -30,8 +30,8 @@ jobs:
           status=0
           ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary --print-failed-test-logs --windows-cross-compile --remote-download-toplevel \
             -- test --test_output=all --nocache_test_results --flaky_test_attempts=1 --runs_per_test=3 \
-            --test_arg=--exact --test_arg=tcp_listener_serves_http1_healthz \
+            --test_arg=--exact --test_arg=--nocapture --test_arg=tcp_listener_serves_http1_healthz \
             -- //codex-rs/code-mode-host:code-mode-host-grpc_tcp-test >"$log" 2>&1 || status=$?
-          tr -d '\r' <"$log" | grep -E '^test tcp_listener_serves_http1_healthz|^test result:|^Error: timed out waiting for HTTP/1.1 response|^Executed [0-9]+ out of [0-9]+ test' || true
+          tr -d '\r' <"$log" | grep -E '^test tcp_listener_serves_http1_healthz|^healthz elapsed:|^test result:|^Error: timed out waiting for HTTP/1.1 response|^Executed [0-9]+ out of [0-9]+ test' || true
           [ "$status" -eq 0 ] || exit "$status"
           test "$(tr -d '\r' <"$log" | grep -cE '^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured;')" -ge 3

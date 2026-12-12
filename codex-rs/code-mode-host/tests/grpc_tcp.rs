@@ -1,6 +1,11 @@
+use std::cell::Cell;
 use std::future::poll_fn;
+use std::pin::Pin;
 use std::process::Stdio;
+use std::task::Context as TaskContext;
+use std::task::Poll;
 use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::Context;
 use anyhow::Result;
@@ -11,9 +16,11 @@ use codex_code_mode_protocol::grpc;
 use codex_code_mode_protocol::grpc::code_mode_host_client::CodeModeHostClient;
 use pretty_assertions::assert_eq;
 use tokio::io::AsyncBufReadExt;
+use tokio::io::AsyncRead;
 use tokio::io::AsyncReadExt;
 use tokio::io::AsyncWriteExt;
 use tokio::io::BufReader;
+use tokio::io::ReadBuf;
 use tokio::net::TcpStream;
 use tokio::process::Command;
 use tokio::time::timeout;
@@ -32,7 +39,7 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(/*secs*/ 10);
 async fn tcp_listener_serves_http1_healthz() -> Result<()> {
     let host = HostHarness::start("grpc://127.0.0.1:0").await?;
     let request = "GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
-    let response = http1_response(&host.endpoint, request.as_bytes()).await?;
+    let response = healthz_response(&host.endpoint, request.as_bytes()).await?;
 
     assert_eq!(response.lines().next(), Some("HTTP/1.1 200 OK"));
     Ok(())
@@ -90,6 +97,80 @@ async fn tcp_listener_serves_http2_healthz() -> Result<()> {
     assert_eq!(response.version(), Version::HTTP_2);
     assert_eq!(response.status(), StatusCode::OK);
     Ok(())
+}
+
+async fn healthz_response(endpoint: &str, request: &[u8]) -> Result<String> {
+    let address = endpoint
+        .strip_prefix("http://")
+        .context("gRPC code-mode host URL should use http://")?;
+    let start = Instant::now();
+    let connected = Cell::new(None);
+    let written = Cell::new(None);
+    let first_byte = Cell::new(None);
+    let eof = Cell::new(None);
+    let result = timeout(TEST_TIMEOUT, async {
+        let mut stream = TcpStream::connect(address)
+            .await
+            .context("failed to connect to gRPC code-mode host")?;
+        connected.set(Some(start.elapsed()));
+        stream
+            .write_all(request)
+            .await
+            .context("failed to send HTTP/1.1 request to gRPC code-mode host")?;
+        written.set(Some(start.elapsed()));
+        let mut stream = HealthzRead {
+            stream,
+            start,
+            first_byte: &first_byte,
+            eof: &eof,
+        };
+        let mut response = String::new();
+        stream
+            .read_to_string(&mut response)
+            .await
+            .context("failed to read HTTP/1.1 response from gRPC code-mode host")?;
+        Ok(response)
+    })
+    .await;
+    eprintln!(
+        "healthz elapsed: connect={:?} write={:?} first_byte={:?} eof={:?} total={:?}",
+        connected.get(),
+        written.get(),
+        first_byte.get(),
+        eof.get(),
+        start.elapsed()
+    );
+    result.context("timed out waiting for HTTP/1.1 response from gRPC code-mode host")?
+}
+
+struct HealthzRead<'a> {
+    stream: TcpStream,
+    start: Instant,
+    first_byte: &'a Cell<Option<Duration>>,
+    eof: &'a Cell<Option<Duration>>,
+}
+
+impl AsyncRead for HealthzRead<'_> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut TaskContext<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let this = self.get_mut();
+        let before = buf.filled().len();
+        let remaining = buf.remaining();
+        let result = Pin::new(&mut this.stream).poll_read(cx, buf);
+        if let Poll::Ready(Ok(())) = &result {
+            if buf.filled().len() > before {
+                if this.first_byte.get().is_none() {
+                    this.first_byte.set(Some(this.start.elapsed()));
+                }
+            } else if remaining > 0 && this.eof.get().is_none() {
+                this.eof.set(Some(this.start.elapsed()));
+            }
+        }
+        result
+    }
 }
 
 async fn http1_response(endpoint: &str, request: &[u8]) -> Result<String> {
