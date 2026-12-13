@@ -1,0 +1,123 @@
+name: ErCode Mac Clippy split build diagnostic
+on:
+  push:
+    branches:
+      - ci/ercode-01730-mac-clippy-graph
+    paths:
+      - .github/workflows/ercode-01730-mac-clippy-build.yml
+permissions:
+  contents: read
+jobs:
+  configured-graph:
+    runs-on: macos-15
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        roots: [workspace, manual]
+    name: Clippy ${{ matrix.roots }} on Apple Silicon
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
+      - name: Prepare Bazel CI
+        id: prepare_bazel
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: aarch64-apple-darwin
+          cache-scope: bazel-clippy
+
+      - name: Build the selected Clippy roots
+        shell: bash
+        env:
+          CLIPPY_ROOTS: ${{ matrix.roots }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$RUNNER_TEMP/ercode-clippy-build"
+          mkdir -p "$work"
+          target_lines="$(./scripts/list-bazel-clippy-targets.sh)"
+          all_roots=()
+          while IFS= read -r root; do
+            [[ -n "$root" ]] && all_roots+=("$root")
+          done <<< "$target_lines"
+          test "${#all_roots[@]}" -gt 2
+          test "${all_roots[0]}" = "//codex-rs/..."
+          test "${all_roots[1]}" = "-//codex-rs/v8-poc:all"
+          for label in "${all_roots[@]:2}"; do
+            [[ "$label" == //codex-rs/* && "$label" != *-windows-cross-bin ]]
+          done
+          case "$CLIPPY_ROOTS" in
+            workspace) targets=("${all_roots[@]:0:2}") ;;
+            manual) targets=("${all_roots[@]:2}") ;;
+            *) exit 1 ;;
+          esac
+          printf '%s\n' "${all_roots[@]}" > "$work/original-inputs.txt"
+          printf '%s\n' "${targets[@]}" > "$work/shard-inputs.txt"
+          sample_disk() {
+            date -u '+%FT%TZ'
+            df -Pk "${BAZEL_OUTPUT_USER_ROOT:-$RUNNER_TEMP}" "$RUNNER_TEMP"
+          }
+          (
+            while true; do
+              sample_disk
+              sleep 120
+            done
+          ) >> "$work/disk.log" 2>&1 &
+          sampler=$!
+          finish() {
+            kill "$sampler" 2>/dev/null || true
+            wait "$sampler" 2>/dev/null || true
+            sample_disk >> "$work/disk.log" 2>&1 || true
+          }
+          trap finish EXIT
+          ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary -- build \
+            --config=clippy \
+            "--build_metadata=COMMIT_SHA=$GITHUB_SHA" --build_metadata=TAG_job=clippy \
+            "--build_event_json_file=$work/shard.bep.jsonl" \
+            "--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0" \
+            "--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0" \
+            -- "${targets[@]}"
+
+      - name: Upload Clippy split evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: ercode-macos-clippy-${{ matrix.roots }}
+          path: ${{ runner.temp }}/ercode-clippy-build
+          if-no-files-found: error
+
+      - name: Check for a clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
