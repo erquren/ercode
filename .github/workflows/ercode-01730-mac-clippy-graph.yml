@@ -1,0 +1,136 @@
+name: ErCode Mac Clippy root comparison
+on:
+  push:
+    branches:
+      - ci/ercode-01730-mac-clippy-graph
+    paths:
+      - .github/workflows/ercode-01730-mac-clippy-graph.yml
+permissions:
+  contents: read
+jobs:
+  configured-graph:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Reclaim unused Xcode bundles on a disposable runner
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted' && runner.arch == 'ARM64'
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -s):$(uname -m)" = Darwin:arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          dev_dir="$(xcode-select -p)"
+          active_bundle="$(cd "$dev_dir/../.." && pwd -P)"
+          case "$active_bundle" in /Applications/Xcode_*.app) ;; *) exit 1 ;; esac
+          sdk_before="$(xcrun --sdk macosx --show-sdk-path)"
+          xcode_before="$(xcodebuild -version)"
+          df -h "$RUNNER_TEMP"
+          # These are optional versions installed alongside the selected toolchain.
+          # Never remove symlinks, the selected bundle, or paths outside this list.
+          for bundle in /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            [[ -d "$bundle" && ! -L "$bundle" ]] || continue
+            real_bundle="$(cd "$bundle" && pwd -P)"
+            [[ "$real_bundle" == "$bundle" && "$bundle" != "$active_bundle" ]] || continue
+            [[ -f "$bundle/Contents/Info.plist" && -d "$bundle/Contents/Developer" ]] || continue
+            sudo -n rm -rf -- "$bundle"
+          done
+          test "$(xcode-select -p)" = "$dev_dir"
+          test "$(xcrun --sdk macosx --show-sdk-path)" = "$sdk_before"
+          test "$(xcodebuild -version)" = "$xcode_before"
+          df -h "$RUNNER_TEMP"
+
+      - name: Prepare Bazel CI
+        id: prepare_bazel
+        uses: ./.github/actions/prepare-bazel-ci
+        with:
+          target: aarch64-apple-darwin
+          cache-scope: bazel-${{ github.job }}
+
+      - name: Compare original and split Clippy roots without compiling
+        shell: bash
+        run: |
+          set -euo pipefail
+          graph_dir="$RUNNER_TEMP/ercode-clippy-graph"
+          mkdir -p "$graph_dir"
+          target_lines="$(./scripts/list-bazel-clippy-targets.sh)"
+          baseline=()
+          while IFS= read -r target; do
+            [[ -n "$target" ]] && baseline+=("$target")
+          done <<< "$target_lines"
+          test "${#baseline[@]}" -gt 2
+          test "${baseline[0]}" = "//codex-rs/..."
+          test "${baseline[1]}" = "-//codex-rs/v8-poc:all"
+          manual=("${baseline[@]:2}")
+          for label in "${manual[@]}"; do
+            [[ "$label" == //codex-rs/* && "$label" != *-windows-cross-bin ]]
+          done
+          printf '%s\n' "${baseline[@]}" > "$graph_dir/original-inputs.txt"
+          for mode in baseline workspace manual; do
+            case "$mode" in
+              baseline) targets=("${baseline[@]}") ;;
+              workspace) targets=("${baseline[@]:0:2}") ;;
+              manual) targets=("${manual[@]}") ;;
+            esac
+            ./.github/scripts/run-bazel-ci.sh --print-failed-action-summary -- build \
+              --nobuild --config=clippy \
+              "--build_metadata=COMMIT_SHA=$GITHUB_SHA" --build_metadata=TAG_job=clippy \
+              "--build_event_json_file=$graph_dir/$mode.bep.jsonl" \
+              "--@rules_rust//rust/settings:extra_rustc_flag=-Cdebuginfo=0" \
+              "--@rules_rust//rust/settings:extra_exec_rustc_flag=-Cdebuginfo=0" \
+              -- "${targets[@]}"
+          done
+          python3 - "$graph_dir" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          work = pathlib.Path(sys.argv[1])
+          def configured_roots(mode):
+              rows = set()
+              for line in (work / f"{mode}.bep.jsonl").read_text().splitlines():
+                  event = json.loads(line)
+                  label = event.get("id", {}).get("targetConfigured", {}).get("label")
+                  kind = event.get("configured", {}).get("targetKind")
+                  if not label or not kind:
+                      continue
+                  for child in event.get("children", []):
+                      completed = child.get("targetCompleted", {})
+                      if completed.get("label") == label:
+                          config = completed.get("configuration", {}).get("id")
+                          if config:
+                              rows.add((label, config, kind))
+              if not rows:
+                  raise RuntimeError(f"{mode}: no configuration identities in BEP")
+              return rows
+
+          base, workspace, manual = map(configured_roots, ("baseline", "workspace", "manual"))
+          union = workspace | manual
+          report = {
+              "baseline": len(base),
+              "workspace": len(workspace),
+              "manual": len(manual),
+              "overlap": len(workspace & manual),
+              "missing": sorted(base - union),
+              "added": sorted(union - base),
+              "limits": "Announced configured roots only, not proof of execution, completed output groups, disk or time savings.",
+          }
+          (work / "clippy-graph-summary.json").write_text(json.dumps(report, indent=2) + "\n")
+          print({k: len(v) if isinstance(v, list) else v for k, v in report.items()})
+          if base != union:
+              sys.exit("Clippy split changed announced configured roots")
+          PY
+
+      - name: Upload analysis reports
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f
+        with:
+          name: ercode-macos-clippy-root-analysis
+          path: ${{ runner.temp }}/ercode-clippy-graph
+          if-no-files-found: error
