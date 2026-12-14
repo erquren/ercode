@@ -6,11 +6,9 @@ use pretty_assertions::assert_eq;
 use ratatui::buffer::Buffer;
 
 fn has_blossom(tui: &tui::Tui) -> bool {
-    text(crate::custom_terminal::test_support::last_rendered_buffer(
-        &tui.terminal,
-    ))
-    .chars()
-    .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
+    crate::empty_state_animation::contains_welcome_mark(
+        crate::custom_terminal::test_support::last_rendered_buffer(&tui.terminal),
+    )
 }
 
 fn text(buffer: &Buffer) -> String {

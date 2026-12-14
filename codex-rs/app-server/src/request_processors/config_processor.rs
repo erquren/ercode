@@ -1157,7 +1157,7 @@ mod tests {
             "ercode-api",
             &provider,
             Some("chosen-model"),
-            false,
+            /*discovery_enabled*/ false,
             &provider,
             "chosen-model"
         ));
@@ -1165,7 +1165,7 @@ mod tests {
             "openai",
             &provider,
             Some("chosen-model"),
-            false,
+            /*discovery_enabled*/ false,
             &provider,
             "chosen-model"
         ));
@@ -1173,7 +1173,7 @@ mod tests {
             "ercode-api",
             &provider,
             Some("override-model"),
-            false,
+            /*discovery_enabled*/ false,
             &provider,
             "chosen-model"
         ));
@@ -1181,7 +1181,7 @@ mod tests {
             "ercode-api",
             &provider,
             Some("chosen-model"),
-            true,
+            /*discovery_enabled*/ true,
             &provider,
             "chosen-model"
         ));
@@ -1191,7 +1191,7 @@ mod tests {
             "ercode-api",
             &old_route,
             Some("chosen-model"),
-            false,
+            /*discovery_enabled*/ false,
             &provider,
             "chosen-model"
         ));

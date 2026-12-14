@@ -203,7 +203,7 @@ fn completion_rendering_uses_the_captured_display_date() {
 #[test]
 fn completion_label_places_separate_token_rates_before_the_timestamp() {
     let completed = completed_at();
-    let cell = FinalMessageSeparator::new(Some(44), None)
+    let cell = FinalMessageSeparator::new(Some(44), /*runtime_metrics*/ None)
         .with_token_rates(Some((1200, 34)))
         .with_completed_at(completed, ClockFormat::TwelveHour);
     assert_eq!(

@@ -153,16 +153,26 @@ async fn mcp_startup_header_booting_snapshot() {
 }
 
 #[tokio::test]
-async fn mcp_startup_updates_preserve_streaming_status_suppression() {
-    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
-    handle_turn_started(&mut chat, "turn-1");
-    chat.on_agent_message_delta("Partial response\n".into());
-    chat.on_commit_tick();
-    assert!(!chat.bottom_pane.status_indicator_visible());
+async fn mcp_startup_updates_preserve_live_and_replayed_stream_status() {
+    for replay_kind in [None, Some(ReplayKind::ThreadSnapshot)] {
+        let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+        if let Some(kind) = replay_kind {
+            replay_turn_started(&mut chat, kind);
+            replay_agent_message_delta(&mut chat, "Partial response\n", kind);
+        } else {
+            handle_turn_started(&mut chat, "turn-1");
+            handle_agent_message_delta(&mut chat, "Partial response\n");
+        }
+        chat.on_commit_tick();
 
-    notify_mcp_status(&mut chat, "alpha", McpServerStartupState::Ready);
-    assert!(chat.bottom_pane.is_task_running());
-    assert!(!chat.bottom_pane.status_indicator_visible());
+        // Only live output samples throughput. An MCP notification must neither hide
+        // it nor bring back the status row for historical assistant output.
+        let visible = replay_kind.is_none();
+        assert_eq!(chat.bottom_pane.status_indicator_visible(), visible);
+        notify_mcp_status(&mut chat, "alpha", McpServerStartupState::Ready);
+        assert!(chat.bottom_pane.is_task_running());
+        assert_eq!(chat.bottom_pane.status_indicator_visible(), visible);
+    }
 }
 
 #[tokio::test]

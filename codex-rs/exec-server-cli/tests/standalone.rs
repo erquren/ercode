@@ -127,6 +127,46 @@ async fn registration_uses_its_bearer_before_and_after_desktop_sign_in() -> anyh
 }
 
 #[tokio::test]
+async fn standalone_reports_installed_package_version() -> anyhow::Result<()> {
+    let binary = cargo_bin("codex-exec-server")?;
+    let directory = tempfile::tempdir()?;
+    let bin_dir = directory.path().join("bin");
+    std::fs::create_dir(&bin_dir)?;
+    let installed = bin_dir.join(binary.file_name().context("executor binary name")?);
+    std::fs::copy(&binary, &installed)?;
+    let version = "9.8.7";
+    std::fs::write(
+        directory.path().join("codex-package.json"),
+        serde_json::to_vec(&json!({"version": version}))?,
+    )?;
+    let mut child = tokio::process::Command::from(background_command(&installed))
+        .args(["--listen", "stdio"])
+        .current_dir(directory.path())
+        .env("CODEX_HOME", directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut stdin = child.stdin.take().context("executor stdin")?;
+    let mut stdout = BufReader::new(child.stdout.take().context("executor stdout")?).lines();
+    let request =
+        json!({"id": 1, "method": "initialize", "params": {"clientName": "package-version-test"}});
+    stdin.write_all(format!("{request}\n").as_bytes()).await?;
+    let line = tokio::time::timeout(std::time::Duration::from_secs(10), stdout.next_line())
+        .await??
+        .context("initialize response")?;
+    let response: Value = serde_json::from_str(&line)?;
+    assert_eq!(response["id"], 1);
+    assert_eq!(
+        response["result"]["environmentInfo"]["executorVersion"],
+        version
+    );
+    child.kill().await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn standalone_initializes_reports_version_and_runs_helpers() -> anyhow::Result<()> {
     let binary = cargo_bin("codex-exec-server")?;
     let directory = tempfile::tempdir()?;
@@ -194,7 +234,8 @@ async fn standalone_initializes_reports_version_and_runs_helpers() -> anyhow::Re
         assert_eq!(response["id"], 1);
         assert!(response["result"]["sessionId"].is_string(), "{response}");
         let environment = response["result"]["environmentInfo"].clone();
-        assert_eq!(environment["executorVersion"], env!("CARGO_PKG_VERSION"));
+        // The build-tree binary has no installed package manifest.
+        assert_eq!(environment["executorVersion"], "0.0.0");
         let initialized = json!({"method": "initialized", "params": {}});
         let info = json!({"id": 2, "method": "environment/info", "params": {}});
         stdin

@@ -149,6 +149,8 @@ enum ApiSetupField {
 
 #[derive(Clone)]
 pub(crate) struct ApiKeyInputState {
+    // Existing gateway login stores a credential without changing its provider.
+    selected_gateway: Option<String>,
     base_url: String,
     http_consent: String,
     consented_endpoint: Option<String>,
@@ -1277,7 +1279,14 @@ mod tests {
             .expect("terminal");
             terminal.set_viewport_area(area);
             terminal
-                .draw(|frame| api_setup::render_api_setup(area, frame.buffer_mut(), &state, None))
+                .draw(|frame| {
+                    api_setup::render_api_setup(
+                        area,
+                        frame.buffer_mut(),
+                        &state,
+                        /*error*/ None,
+                    )
+                })
                 .expect("draw");
 
             insta::assert_snapshot!(name, terminal.backend().to_string());

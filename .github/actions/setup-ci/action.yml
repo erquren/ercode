@@ -108,7 +108,29 @@ runs:
         echo "$destination" >> "$GITHUB_PATH"
         "$destination/dotslash.exe" --version
 
+    # Git for Windows does not provide unzip on every hosted image.
+    - name: Install pinned just on Windows x64
+      if: runner.os == 'Windows' && runner.arch == 'X64'
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = "Stop"
+        $root = Join-Path $env:RUNNER_TEMP "just-1.51.0-windows-x64"
+        $archive = "$root.zip"
+        curl.exe --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' --output $archive 'https://github.com/casey/just/releases/download/1.51.0/just-1.51.0-x86_64-pc-windows-msvc.zip'
+        if ($LASTEXITCODE -ne 0) { throw "Failed to download pinned just archive" }
+        $digest = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash
+        if ($digest -ne "09d1138b6845e73f04bff5e26be3f57663bddca25e36fe6241d28a5aa310b64e") {
+          throw "Unexpected SHA-256 for pinned just archive"
+        }
+        Expand-Archive -LiteralPath $archive -DestinationPath $root
+        $version = & (Join-Path $root "just.exe") --version
+        if ($LASTEXITCODE -ne 0 -or $version -ne "just 1.51.0") {
+          throw "Expected just 1.51.0"
+        }
+        $root | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
     - name: Install just
+      if: runner.os != 'Windows' || runner.arch != 'X64'
       uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
       with:
         tool: just@1.51.0

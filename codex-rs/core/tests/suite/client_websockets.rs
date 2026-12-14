@@ -572,6 +572,13 @@ async fn responses_websocket_preconnect_reuses_connection_without_replacing_turn
         )
         .await
         .expect("websocket preconnect failed");
+    // The peer can finish the handshake before the mock records its accepted socket.
+    assert!(
+        server
+            .wait_for_connections(/*expected*/ 1, Duration::from_secs(/*secs*/ 5))
+            .await,
+        "mock did not record the preconnected WebSocket"
+    );
     assert!(server.single_connection().is_empty());
     let handshake = server.single_handshake();
     assert_eq!(

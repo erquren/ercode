@@ -3544,15 +3544,15 @@ enabled = true
     fn plugin_marketplace_help_uses_plugin_namespace() {
         let help = help_from_args(&["codex", "plugin", "marketplace", "--help"]);
         assert!(
-            help.contains("Usage: ercode plugin marketplace [OPTIONS] <COMMAND>"),
+            help.contains("Usage: er plugin marketplace [OPTIONS] <COMMAND>"),
             "{help}"
         );
 
         for (subcommand, usage) in [
-            ("add", "Usage: ercode plugin marketplace add"),
-            ("list", "Usage: ercode plugin marketplace list"),
-            ("upgrade", "Usage: ercode plugin marketplace upgrade"),
-            ("remove", "Usage: ercode plugin marketplace remove"),
+            ("add", "Usage: er plugin marketplace add"),
+            ("list", "Usage: er plugin marketplace list"),
+            ("upgrade", "Usage: er plugin marketplace upgrade"),
+            ("remove", "Usage: er plugin marketplace remove"),
         ] {
             let help = help_from_args(&["codex", "plugin", "marketplace", subcommand, "--help"]);
             assert!(help.contains(usage), "{help}");

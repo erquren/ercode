@@ -72,6 +72,25 @@ fn local_command(home: &TempDir) -> Result<Command> {
     Ok(command)
 }
 
+fn normalize_doctor_header(home: &TempDir, stdout: &str) -> Result<String> {
+    let output = local_command(home)?.arg("--version").output()?;
+    assert!(
+        output.status.success(),
+        "er --version failed: {:?}",
+        output.status
+    );
+    let version_stdout = String::from_utf8(output.stdout)?;
+    let version = version_stdout
+        .trim_end()
+        .strip_prefix("er ")
+        .filter(|version| !version.is_empty())
+        .context("expected er --version to print the CLI version")?;
+    let (header, report) = stdout.split_once('\n').context("doctor report header")?;
+    assert_eq!(header, format!("Codex Doctor v{version}"));
+    // Snapshot the complete report without tying it to a particular release number.
+    Ok(format!("Codex Doctor v<VERSION>\n{report}"))
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn network_only_selects_checks_without_database_or_mcp_scans() -> Result<()> {
     let (server, home) = local_provider().await?;
@@ -220,6 +239,7 @@ async fn network_only_human_output() -> Result<()> {
         .output()?;
     let stdout = String::from_utf8(output.stdout)?;
     assert!(output.status.success(), "{stdout}");
+    let stdout = normalize_doctor_header(&home, &stdout)?;
     insta::assert_snapshot!("network_only_human_output", stdout);
     Ok(())
 }
@@ -243,6 +263,7 @@ async fn network_only_config_failure_human_output() -> Result<()> {
     let file_row = Regex::new(r"(?m)^(      file +).+[\\/]config\.toml$")?;
     assert!(file_row.is_match(&stdout), "{stdout}");
     let stdout = file_row.replace_all(&stdout, "${1}<CODEX_HOME>/config.toml");
+    let stdout = normalize_doctor_header(&home, &stdout)?;
     insta::assert_snapshot!("network_only_config_failure_human_output", stdout);
     Ok(())
 }

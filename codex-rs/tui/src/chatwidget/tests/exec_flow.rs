@@ -911,7 +911,7 @@ async fn final_worked_for_uses_cumulative_turn_duration_snapshot() {
             .reset_status_timer(Duration::from_secs(/*secs*/ 125));
         handle_agent_message_delta(&mut chat, "Final response.\n");
         chat.on_commit_tick();
-        assert!(!chat.bottom_pane.status_indicator_visible());
+        assert!(chat.bottom_pane.status_indicator_visible());
 
         complete_assistant_message(
             &mut chat,
@@ -920,6 +920,7 @@ async fn final_worked_for_uses_cumulative_turn_duration_snapshot() {
             Some(MessagePhase::FinalAnswer),
         );
         handle_turn_completed(&mut chat, "turn-1", duration_ms);
+        assert!(!chat.bottom_pane.status_indicator_visible());
 
         let cells = drain_insert_history_with(&mut rx, |cell| {
             let rendered = lines_to_single_string(&cell.display_lines(/*width*/ 80));

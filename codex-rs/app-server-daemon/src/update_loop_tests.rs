@@ -462,6 +462,7 @@ fn manual_update_daemon(home: &TempDir) -> (Daemon, String) {
     (
         Daemon {
             log_diagnostics: false,
+            automatic_updates_available: true,
             socket_path: home.path().join("app-server-control/server.sock"),
             pid_file: state.join("app-server.pid"),
             update_pid_file: state.join("app-server-updater.pid"),

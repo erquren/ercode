@@ -235,6 +235,63 @@ trust_level = "trusted"
         codex_config::types::AuthCredentialsStoreMode::File,
     )?;
     let program = codex_utils_cargo_bin::cargo_bin("er")?;
+    let program = if backend == "embedded" {
+        // This fork only updates the daemon from a reviewed local package.
+        let package = root.join("reviewed-cli");
+        for dir in ["bin", "codex-path", "codex-resources"] {
+            fs::create_dir_all(package.join(dir))?;
+        }
+        let entrypoint = if cfg!(windows) {
+            "bin/er.exe"
+        } else {
+            "bin/er"
+        };
+        let packaged = package.join(entrypoint);
+        codex_utils_cargo_bin::copy_executable(&program, &packaged)?;
+        let mut helpers = if cfg!(windows) {
+            vec![
+                "bin/codex-code-mode-host.exe",
+                "codex-path/rg.exe",
+                "codex-resources/codex-command-runner.exe",
+                "codex-resources/codex-windows-sandbox-setup.exe",
+            ]
+        } else {
+            vec!["bin/codex-code-mode-host", "codex-path/rg"]
+        };
+        if cfg!(target_os = "linux") {
+            helpers.push("codex-resources/bwrap");
+        }
+        for helper in helpers {
+            #[cfg(windows)]
+            fs::write(package.join(helper), b"runtime fixture")?;
+            #[cfg(unix)]
+            codex_utils_cargo_bin::write_executable(
+                &package.join(helper),
+                /*script*/ "fixture",
+            )?;
+        }
+        let target_os = if cfg!(windows) {
+            "pc-windows-msvc"
+        } else if cfg!(target_os = "macos") {
+            "apple-darwin"
+        } else if cfg!(target_env = "musl") {
+            "unknown-linux-musl"
+        } else {
+            "unknown-linux-gnu"
+        };
+        fs::write(
+            package.join("codex-package.json"),
+            serde_json::to_vec(&serde_json::json!({
+                "layoutVersion": 1,
+                "version": env!("CARGO_PKG_VERSION"),
+                "target": format!("{}-{target_os}", std::env::consts::ARCH),
+                "entrypoint": entrypoint,
+            }))?,
+        )?;
+        packaged
+    } else {
+        program
+    };
     // Keep cold Rosetta translation outside the timed startup assertions.
     #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
     anyhow::ensure!(
@@ -271,14 +328,14 @@ trust_level = "trusted"
     ] {
         env.remove(key);
     }
-    // Keep the managed package local; no installer or updater participates in this test.
+    // Keep daemon installation and updates scoped to the temporary home.
     struct StopDaemon(Command);
     impl Drop for StopDaemon {
         fn drop(&mut self) {
             let _ = self.0.output();
         }
     }
-    let _daemon = if backend == "daemon" {
+    if backend == "daemon" {
         let bin = home.join("packages/app-server-daemon/current/bin");
         fs::create_dir_all(&bin)?;
         let managed = bin.join(if cfg!(windows) { "codex.exe" } else { "codex" });
@@ -288,19 +345,39 @@ trust_level = "trusted"
         #[cfg(not(unix))]
         fs::hard_link(&program, &managed)
             .or_else(|_| codex_utils_cargo_bin::copy_executable(&program, &managed))?;
-        fs::create_dir(home.join("app-server-daemon"))?;
-        fs::write(
-            home.join("app-server-daemon/settings.json"),
-            r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
-        )?;
-        let mut daemon_stop = Command::new(&program);
-        daemon_stop
-            .envs(&env)
-            .args(["app-server", "daemon", "stop"]);
-        Some(StopDaemon(daemon_stop))
-    } else {
-        None
-    };
+    }
+    fs::create_dir(home.join("app-server-daemon"))?;
+    fs::write(
+        home.join("app-server-daemon/settings.json"),
+        r#"{"shutdownGraceSeconds":0,"updater":{"autoUpdateEnabled":false}}"#,
+    )?;
+    let mut daemon_stop = Command::new(&program);
+    daemon_stop
+        .env_clear()
+        .envs(&env)
+        .args(["app-server", "daemon", "stop"]);
+    let _daemon = StopDaemon(daemon_stop);
+    #[cfg(windows)]
+    let can_start_daemon = !codex_app_server_daemon::is_elevated()?;
+    #[cfg(not(windows))]
+    let can_start_daemon = true;
+    if backend == "embedded" && can_start_daemon {
+        // The local replace command requires an existing selected package.
+        // Seed it through the real local installer, then stop the server so
+        // the launches below still exercise the embedded backend.
+        for action in ["start", "stop"] {
+            let output = Command::new(&program)
+                .env_clear()
+                .envs(&env)
+                .args(["app-server", "daemon", action])
+                .output()?;
+            anyhow::ensure!(
+                output.status.success(),
+                "fixture daemon {action} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
     // Every launch, including rejection cases, exercises the same CLI feature opt-in.
     let worktree_args: Vec<String> = vec![
         "--worktree".into(),
@@ -503,36 +580,59 @@ trust_level = "trusted"
             continue;
         }
         let renamed = if !fork && let Ok(Ok((_, _, metadata))) = &observed {
-            tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
-                session
-                    .writer_sender()
-                    .send(b"/rename managed-source\r".to_vec())
-                    .await?;
-                let thread_id = codex_protocol::ThreadId::from_string(
-                    metadata["ownerThreadId"].as_str().context("owner id")?,
-                )?;
-                loop {
-                    if codex_rollout::find_thread_name_by_id(&home, &thread_id)
-                        .await?
-                        .as_deref()
-                        == Some("managed-source")
-                    {
-                        return Ok::<_, anyhow::Error>(());
-                    }
-                    tokio::select! {
-                        bytes = stdout.recv() => {
-                            let bytes = bytes.context("TUI exited before rename confirmation")?;
-                            output.push_str(&String::from_utf8_lossy(&bytes));
-                            let replies = queries.feed(&bytes);
-                            if !replies.is_empty() { session.writer_sender().send(replies).await?; }
-                        }
-                        _ = tokio::time::sleep(Duration::from_millis(/*millis*/ 25)) => {}
+            // The request observer runs before the mock sends its response. Wait for the
+            // TUI to observe turn completion before sending the next interactive command.
+            let completed = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), async {
+                while !output.contains("\x1b]7501;state=done:app=codex") {
+                    let bytes = stdout
+                        .recv()
+                        .await
+                        .context("TUI exited before the first turn completed")?;
+                    output.push_str(&String::from_utf8_lossy(&bytes));
+                    let replies = queries.feed(&bytes);
+                    if !replies.is_empty() {
+                        session.writer_sender().send(replies).await?;
                     }
                 }
+                Ok::<_, anyhow::Error>(())
             })
             .await
-            .context("rename timed out")
-            .and_then(std::convert::identity)
+            .context("waiting for the first worktree turn to complete")
+            .and_then(std::convert::identity);
+            if completed.is_ok() {
+                tokio::time::timeout(Duration::from_secs(/*secs*/ 10), async {
+                    session
+                        .writer_sender()
+                        .send(b"/rename managed-source\r".to_vec())
+                        .await?;
+                    let thread_id = codex_protocol::ThreadId::from_string(
+                        metadata["ownerThreadId"].as_str().context("owner id")?,
+                    )?;
+                    loop {
+                        if codex_rollout::find_thread_name_by_id(&home, &thread_id)
+                            .await?
+                            .as_deref()
+                            == Some("managed-source")
+                        {
+                            return Ok::<_, anyhow::Error>(());
+                        }
+                        tokio::select! {
+                            bytes = stdout.recv() => {
+                                let bytes = bytes.context("TUI exited before rename confirmation")?;
+                                output.push_str(&String::from_utf8_lossy(&bytes));
+                                let replies = queries.feed(&bytes);
+                                if !replies.is_empty() { session.writer_sender().send(replies).await?; }
+                            }
+                            _ = tokio::time::sleep(Duration::from_millis(/*millis*/ 25)) => {}
+                        }
+                    }
+                })
+                .await
+                .context("rename timed out")
+                .and_then(std::convert::identity)
+            } else {
+                completed
+            }
         } else {
             Ok(())
         };
@@ -611,7 +711,10 @@ trust_level = "trusted"
         if matches!(startup_result, Ok(Ok(()))) && renamed.is_ok() {
             if !fork && backend == "embedded" {
                 for (input, expected) in [
-                    ("/daemon\r", "Install latest public stable"),
+                    (
+                        "/daemon\r",
+                        "Disabled for ercode: would install upstream Codex",
+                    ),
                     ("\r", "Update and exit"),
                     ("\x1b[B\r", "Updating the local background server..."),
                 ] {
@@ -623,6 +726,10 @@ trust_level = "trusted"
                         while !output.contains(expected) {
                             let bytes = stdout.recv().await.context("TUI exited before handoff")?;
                             output.push_str(&String::from_utf8_lossy(&bytes));
+                            let replies = queries.feed(&bytes);
+                            if !replies.is_empty() {
+                                session.writer_sender().send(replies).await?;
+                            }
                         }
                         Ok::<_, anyhow::Error>(())
                     })
@@ -635,9 +742,40 @@ trust_level = "trusted"
         } else {
             session.terminate();
         }
-        let exit = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), spawned.exit_rx)
-            .await
-            .context("timed out waiting for the worktree TUI to exit")??;
+        let mut exit_rx = spawned.exit_rx;
+        let mut stdout_open = true;
+        let exit = tokio::time::timeout(Duration::from_secs(/*secs*/ 30), async {
+            loop {
+                tokio::select! {
+                    status = &mut exit_rx => return Ok::<_, anyhow::Error>(status?),
+                    bytes = stdout.recv(), if stdout_open => match bytes {
+                        Some(bytes) => {
+                            output.push_str(&String::from_utf8_lossy(&bytes));
+                            let replies = queries.feed(&bytes);
+                            if !replies.is_empty() {
+                                // The child may exit while a final response is being sent.
+                                let _ = session.writer_sender().send(replies).await;
+                            }
+                        }
+                        None => stdout_open = false,
+                    },
+                }
+            }
+        })
+        .await
+        .with_context(|| {
+            let tail: String = output
+                .chars()
+                .rev()
+                .take(/*n*/ 1000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!(
+                "timed out waiting for the worktree TUI to exit (backend={backend}, fork={fork}, explicit_cd={explicit_cd}): {tail:?}"
+            )
+        })??;
         // Include shutdown output: ConPTY can retain the channel after process exit.
         let _ = tokio::time::timeout(Duration::from_secs(/*secs*/ 1), async {
             while let Some(bytes) = stdout.recv().await {
@@ -692,13 +830,21 @@ trust_level = "trusted"
                     ))
                 })
                 .collect::<anyhow::Result<HashMap<_, _>>>()?;
-            let mut expected_tags = HashMap::from([
+            #[cfg(windows)]
+            let selection_reason = if codex_app_server_daemon::is_elevated()? {
+                "elevated_windows"
+            } else {
+                "incompatible_option"
+            };
+            #[cfg(not(windows))]
+            let selection_reason = "incompatible_option";
+            let expected_tags = HashMap::from([
                 ("app_server_mode", "in_process"),
                 ("terminal_name", "unknown"),
                 ("terminal_columns", "120-239"),
                 ("terminal_rows", "40-79"),
                 ("multiplexer", "none"),
-                ("daemon_selection_reason", "incompatible_option"),
+                ("daemon_selection_reason", selection_reason),
                 (
                     "daemon_auto_start",
                     if backend == "daemon" {
@@ -707,22 +853,12 @@ trust_level = "trusted"
                         "disabled"
                     },
                 ),
-                ("auto_update", "enabled"),
-                ("auto_update_setting", "default"),
+                // Both backends use the explicit temporary daemon settings above.
+                ("auto_update", "disabled"),
+                ("auto_update_setting", "configured"),
                 ("update_interval_setting", "default"),
-                ("shutdown_grace_setting", "default"),
+                ("shutdown_grace_setting", "configured"),
             ]);
-            #[cfg(windows)]
-            if codex_app_server_daemon::is_elevated()? {
-                expected_tags.insert("daemon_selection_reason", "elevated_windows");
-            }
-            if backend == "daemon" {
-                expected_tags.extend([
-                    ("auto_update", "disabled"),
-                    ("auto_update_setting", "configured"),
-                    ("shutdown_grace_setting", "configured"),
-                ]);
-            }
             assert_eq!(tags, expected_tags);
             let observations = exported
                 .iter()

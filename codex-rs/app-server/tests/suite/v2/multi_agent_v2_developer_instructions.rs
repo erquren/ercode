@@ -742,12 +742,17 @@ async fn cold_resume_preserves_effective_developer_instructions_for_worker(
             exclude_turns: true,
             ..Default::default()
         };
-        let reattached: ThreadResumeResponse = app_server
+        let mut reattached: ThreadResumeResponse = app_server
             .request(|request_id| ClientRequest::ThreadResume {
                 request_id,
                 params: child_resume_params.clone(),
             })
             .await?;
+        // The completed child can finish publishing rollout metadata between
+        // these reads. Its update time must not regress, and all effective role
+        // and permission fields must still match the original attachment.
+        assert!(reattached.thread.updated_at >= baseline.thread.updated_at);
+        reattached.thread.updated_at = baseline.thread.updated_at;
         assert_eq!(reattached, baseline);
         let shutdown = timeout(READ_TIMEOUT, app_server.shutdown_gracefully()).await??;
         assert!(

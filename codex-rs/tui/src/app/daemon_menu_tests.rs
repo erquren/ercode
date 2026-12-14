@@ -106,7 +106,7 @@ async fn daemon_menu_is_read_only_and_confirmation_can_cancel_or_handoff() {
         insta::assert_snapshot!("daemon_menu", menu);
         // A stale event cannot bypass the disabled public-stable row.
         app.confirm_daemon_update(DaemonUpdateSource::PublicStable);
-        assert_eq!(render_bottom_popup(&app.chat_widget, 80), menu);
+        assert_eq!(render_bottom_popup(&app.chat_widget, /*width*/ 80), menu);
         assert!(rx.try_recv().is_err());
         app.chat_widget.handle_key_event(KeyCode::Enter.into());
         assert!(

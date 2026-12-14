@@ -716,11 +716,13 @@ async fn run_onboarding_screen_inner(
     let mut did_full_clear_after_success = false;
     let mut pending_copy: Option<(u64, String)> = None;
 
+    // Drop input from the previous screen before publishing the new prompt.
+    // Drawing first lets fresh input for the visible prompt get discarded.
+    tui.discard_pending_input_before_interactive_screen()?;
     tui.draw(u16::MAX, |frame| {
         frame.render_widget_ref(&onboarding_screen, frame.area());
     })?;
 
-    tui.discard_pending_input_before_interactive_screen()?;
     let tui_events = tui.event_stream();
     tokio::pin!(tui_events);
     let mut trust_step_was_active = onboarding_screen.is_trust_step_active();

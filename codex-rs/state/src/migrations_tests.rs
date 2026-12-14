@@ -1073,7 +1073,9 @@ async fn writable_pool_reads_do_not_wait_for_an_existing_writer() {
         let pool = sqlite.open_read_write_pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
         let writer = connection.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let read_result = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        // The writer stays locked until every reader has completed. This
+        // watchdog bounds a deadlock, not the filesystem latency of Windows CI.
+        let read_result = tokio::time::timeout(std::time::Duration::from_secs(15), async {
             let readers = sqlite.open_read_write_pool(&path).await.unwrap();
             let mode = sqlx::query_scalar::<_, i64>("PRAGMA auto_vacuum")
                 .fetch_one(&readers)

@@ -343,7 +343,9 @@ async fn prepare_from_package(
     let release = release.canonicalize()?;
     let standalone = home.join("packages/standalone");
     let canonical_source = source.canonicalize()?;
+    // ErCode packages must stay pinned; the upstream updater is not an ErCode source.
     let follows_latest = mode == InstallMode::Missing
+        && !branded
         && stable
         && (standalone.join("current").canonicalize().ok().as_deref()
             != Some(canonical_source.as_path())

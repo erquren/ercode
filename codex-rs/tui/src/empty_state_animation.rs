@@ -309,5 +309,28 @@ impl EmptyStateAnimation {
 }
 
 #[cfg(test)]
+pub(crate) fn contains_welcome_mark(buffer: &Buffer) -> bool {
+    let mark = include_str!("empty_state_animation/mark.txt");
+    let rows: Vec<&str> = mark.lines().collect();
+    let width = rows.iter().map(|row| row.len()).max().unwrap_or(0) as u16;
+    let height = rows.len() as u16;
+    let area = buffer.area;
+    if width == 0 || width > area.width || height > area.height {
+        return false;
+    }
+
+    (area.y..=area.bottom() - height).any(|y| {
+        (area.x..=area.right() - width).any(|x| {
+            rows.iter().enumerate().all(|(dy, row)| {
+                row.bytes().enumerate().all(|(dx, glyph)| {
+                    let symbol = buffer[(x + dx as u16, y + dy as u16)].symbol();
+                    symbol == if glyph == b'#' { "#" } else { " " }
+                })
+            })
+        })
+    })
+}
+
+#[cfg(test)]
 #[path = "empty_state_animation_tests.rs"]
 mod tests;

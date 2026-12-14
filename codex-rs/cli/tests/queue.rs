@@ -635,7 +635,7 @@ async fn remote_session_commands_with_workload_identity_use_server_auth() -> Res
 #[test]
 fn remote_exec_rejects_conflicting_endpoints() -> Result<()> {
     for command in [vec!["exec"], vec!["exec", "resume"]] {
-        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("er")?)
             .env_remove("CODEX_TEST_REMOTE_TOKEN")
             .args([
                 "--remote",
@@ -656,7 +656,7 @@ fn remote_exec_rejects_conflicting_endpoints() -> Result<()> {
 fn tui_session_commands_reject_conflicting_remotes_before_token_lookup() -> Result<()> {
     const MISSING_TOKEN: &str = "CODEX_TEST_MISSING_TUI_REMOTE_TOKEN";
     for command in ["resume", "fork"] {
-        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("codex")?)
+        let output = std::process::Command::new(codex_utils_cargo_bin::cargo_bin("er")?)
             .env_remove(MISSING_TOKEN)
             .args([
                 "--remote",
@@ -673,7 +673,7 @@ fn tui_session_commands_reject_conflicting_remotes_before_token_lookup() -> Resu
         assert!(!output.status.success());
         assert!(
             stderr.contains(&format!(
-                "`codex {command}` received conflicting remote server endpoints"
+                "`ercode {command}` received conflicting remote server endpoints"
             )),
             "{command}: {stderr}"
         );

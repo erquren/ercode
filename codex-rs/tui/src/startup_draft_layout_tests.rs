@@ -56,11 +56,7 @@ fn new_startup_decoration_tracks_draft_and_session_action() {
         let layout = OwnedStartupLayout::new(&pump);
         let mut buffer = Buffer::empty(area);
         layout.render(area, &mut buffer);
-        blossom_visible.push(buffer.content.iter().any(|cell| {
-            cell.symbol()
-                .chars()
-                .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-        }));
+        blossom_visible.push(crate::empty_state_animation::contains_welcome_mark(&buffer));
     }
     assert_eq!(
         blossom_visible,
@@ -117,11 +113,7 @@ async fn configured_welcome_opt_out_disables_blossom_and_clicks() -> anyhow::Res
             }
             let mut buffer = Buffer::empty(area);
             OwnedStartupLayout::new(&pump).render(area, &mut buffer);
-            let visible = buffer.content.iter().any(|cell| {
-                cell.symbol()
-                    .chars()
-                    .any(|ch| ('\u{2801}'..='\u{28ff}').contains(&ch))
-            });
+            let visible = crate::empty_state_animation::contains_welcome_mark(&buffer);
             assert_eq!(
                 visible, enabled,
                 "settings: {settings}, effective: {effective}"

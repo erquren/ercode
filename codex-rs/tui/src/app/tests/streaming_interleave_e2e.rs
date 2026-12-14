@@ -262,12 +262,23 @@ async fn command_start_before_message_completion_does_not_duplicate_preamble() -
             })
             .collect::<Vec<_>>()
             .join("\n");
-        insta::allow_duplicates! {
-            insta::assert_snapshot!(transcript_snapshot, @r"
+        if replay {
+            // Replayed history starts with an empty separator and does not estimate live rates.
+            let replayed = transcript_snapshot
+                .strip_prefix('\n')
+                .expect("replayed transcript begins with its empty separator");
+            insta::assert_snapshot!(replayed, @r"
             • I’ll inspect the relevant streaming path first.
             • Ran echo fixture-output
             • Finished.
               Worked for [duration] • [completion time]
+            ");
+        } else {
+            insta::assert_snapshot!(transcript_snapshot, @r"
+            • I’ll inspect the relevant streaming path first.
+            • Ran echo fixture-output
+            • Finished.
+              Worked for [duration] • in [rate]t/s • out [rate]t/s • [completion time]
             ");
         }
     }

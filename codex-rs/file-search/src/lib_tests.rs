@@ -286,7 +286,7 @@ fn session_streams_updates_before_walk_complete() {
     let session = FileSearchSession {
         inner: inner.clone(),
     };
-    let worker = thread::spawn(move || matcher_worker(inner, work_rx, nucleo));
+    let worker = thread::spawn(move || matcher_worker(inner, work_rx, nucleo, Nucleo::tick));
 
     // Feed a walk result directly so a fast filesystem cannot finish the walk
     // before the matcher has a chance to publish a streaming update.
@@ -412,6 +412,53 @@ fn dropping_session_does_not_cancel_siblings_with_shared_cancel_flag() {
 
     let completed = reporter_b.wait_for_complete(Duration::from_secs(5));
     assert_eq!(completed, true);
+}
+
+#[test]
+fn busy_matcher_completes_without_callback_and_stops_ticking() {
+    let (work_tx, work_rx) = unbounded();
+    let reporter = Arc::new(RecordingReporter::default());
+    let inner = Arc::new(SessionInner {
+        search_directories: Vec::new(),
+        limit: 1,
+        threads: 1,
+        compute_indices: false,
+        respect_gitignore: false,
+        cancelled: Arc::new(AtomicBool::new(false)),
+        shutdown: Arc::new(AtomicBool::new(false)),
+        reporter: reporter.clone(),
+        work_tx: work_tx.clone(),
+    });
+    let (tick_tx, tick_rx) = std::sync::mpsc::channel();
+    let worker = thread::spawn(move || {
+        let nucleo = Nucleo::new(Config::DEFAULT.match_paths(), Arc::new(|| {}), Some(1), 1);
+        let mut ticks = 0;
+        matcher_worker(inner, work_rx, nucleo, |_, _| {
+            ticks += 1;
+            let _ = tick_tx.send(ticks);
+            // Emulate a busy tick followed by completion, without a worker notification.
+            nucleo::Status {
+                changed: false,
+                running: ticks == 1,
+            }
+        })
+    });
+    // This is the only external wakeup before the worker completes.
+    work_tx.send(WorkSignal::WalkComplete).unwrap();
+    let completed = reporter.wait_for_complete(Duration::from_secs(5));
+    let ticks = tick_rx.try_iter().collect::<Vec<_>>();
+    let no_idle_ticks = matches!(
+        tick_rx.recv_timeout(Duration::from_millis(100)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+    );
+    let completion_count = reporter.complete_times.lock().unwrap().len();
+    work_tx.send(WorkSignal::Shutdown).unwrap();
+    worker.join().unwrap().unwrap();
+
+    assert!(completed, "a busy tick should schedule its own wakeup");
+    assert_eq!(ticks, vec![1, 2]);
+    assert!(no_idle_ticks, "an idle matcher should not keep ticking");
+    assert_eq!(completion_count, 1);
 }
 
 #[test]
