@@ -425,10 +425,17 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - os: macos-15
             target: aarch64-apple-darwin
+            clippy_roots: focused
+          - os: macos-15
+            target: aarch64-apple-darwin
+            clippy_roots: remaining
+          - os: macos-15
+            target: aarch64-apple-darwin
+            clippy_roots: manual
           - os: windows-2022
             target: x86_64-pc-windows-gnullvm
     runs-on: ${{ matrix.os }}
-    name: Bazel clippy on ${{ matrix.os }} for ${{ matrix.target }}
+    name: Bazel clippy on ${{ matrix.os }} for ${{ matrix.target }}${{ matrix.clippy_roots && format(' ({0})', matrix.clippy_roots) || '' }}
     environment:
       name: bazel
       deployment: false
@@ -479,7 +486,7 @@ jobs:
         uses: ./.github/actions/prepare-bazel-ci
         with:
           target: ${{ matrix.target }}
-          cache-scope: bazel-${{ github.job }}
+          cache-scope: bazel-${{ github.job }}${{ matrix.clippy_roots && format('-{0}', matrix.clippy_roots) || '' }}
 
       - name: Prepare native Windows audio dependencies
         if: runner.os == 'Windows'
@@ -497,6 +504,8 @@ jobs:
 
       - name: bazel build --config=clippy lint targets
         shell: bash
+        env:
+          CLIPPY_ROOTS: ${{ matrix.clippy_roots }}
         run: |
           bazel_clippy_args=(
             --config=clippy
@@ -532,6 +541,27 @@ jobs:
             bazel_targets+=("${target}")
           done <<< "${bazel_target_lines}"
 
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            [[ "${#bazel_targets[@]}" -gt 2 &&
+               "${bazel_targets[0]}" == "//codex-rs/..." &&
+               "${bazel_targets[1]}" == "-//codex-rs/v8-poc:all" ]] || exit 1
+            focused=(//codex-rs/core/... //codex-rs/tui/... //codex-rs/app-server/...)
+            case "$CLIPPY_ROOTS" in
+              focused) bazel_targets=("${focused[@]}") ;;
+              remaining)
+                bazel_targets=("${bazel_targets[@]:0:2}")
+                for root in "${focused[@]}"; do bazel_targets+=("-$root"); done
+                ;;
+              manual)
+                bazel_targets=("${bazel_targets[@]:2}")
+                for label in "${bazel_targets[@]}"; do
+                  [[ "$label" == //codex-rs/* && "$label" != *-windows-cross-bin ]] || exit 1
+                done
+                ;;
+              *) exit 1 ;;
+            esac
+          fi
+
           ./.github/scripts/run-bazel-ci.sh \
             --print-failed-action-summary \
             "${bazel_wrapper_args[@]}" \
@@ -546,7 +576,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: bazel-execution-logs-clippy-${{ matrix.target }}
+          name: bazel-execution-logs-clippy-${{ matrix.target }}${{ matrix.clippy_roots && format('-{0}', matrix.clippy_roots) || '' }}
           path: ${{ runner.temp }}/bazel-execution-logs
           if-no-files-found: ignore
 
